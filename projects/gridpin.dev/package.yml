@@ -1,0 +1,30 @@
+distributable:
+  url: https://github.com/gridpin/gridpin/archive/refs/tags/{{version.tag}}.tar.gz
+  strip-components: 1
+
+display-name: gridpin
+
+# GitHub releases of gridpin/gridpin carry only the engine tags (v0.10.0, …);
+# the mcp-v* and langchain-v* tags of the same repository have no releases.
+versions:
+  github: gridpin/gridpin
+
+provides:
+  - bin/gridpin
+
+build:
+  dependencies:
+    rust-lang.org: '>=1.93'  # the version our CI builds with
+    rust-lang.org/cargo: '*'
+  # build.rs stamps the commit of the checkout it sits in into the binary;
+  # the source tarball has no .git, so keep git from finding an outer one
+  env:
+    GIT_DIR: /nonexistent
+  script: cargo install --locked --path gridpin --root {{prefix}}
+
+test:
+  - gridpin --version | tee out
+  - grep {{version}} out
+  - gridpin --help | grep 'Offline geocoder'
+  # an address line is read without a country file only by `query`/`parse`,
+  # which need a sheet (tens of MB or more); the test stays offline
