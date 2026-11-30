@@ -140,7 +140,15 @@ test:
       fi
     - watchman --version
     - watchman -v | grep {{version}}
-    - watchman watch $ARGS .
+    - run: watchman watch $ARGS .
+      if: linux
+    # macOS daemonizes through a per-user LaunchAgent that headless runners
+    # may never start (atlas, macOS 26: no socket, no log), so run it directly
+    - run: |
+        watchman --foreground $ARGS &
+        for _ in $(seq 30); do test -S sock && break; sleep 1; done
+        watchman --sockname=$PWD/sock watch .
+      if: darwin
     - kill $(cat pid)
     - cat state | grep {{version}}
   env:
