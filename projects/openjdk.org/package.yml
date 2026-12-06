@@ -1,5 +1,7 @@
 distributable:
   # TODO: add jdk8
+  - url: https://github.com/openjdk/jdk25u/archive/{{version.tag}}.tar.gz
+    strip-components: 1
   - url: https://github.com/openjdk/jdk21u/archive/{{version.tag}}.tar.gz
     strip-components: 1
   - url: https://github.com/openjdk/jdk17u/archive/{{version.tag}}.tar.gz
@@ -13,6 +15,8 @@ versions:
   # each repo contains all the prior repo tags at the time of the fork,
   # as well as tags like 21+10, which should be 21.0.0.10, but parses to
   # 21.10.0.
+  - github: openjdk/jdk25u/tags
+    transform: 'v => v.match(/jdk-25\.0\./) ? v.replace(/\+/, ".").replace(/^jdk-/, "") : undefined'
   - github: openjdk/jdk21u/tags
     transform: 'v => v.match(/jdk-21\.0\./) ? v.replace(/\+/, ".").replace(/^jdk-/, "") : undefined'
   - github: openjdk/jdk17u/tags
@@ -136,6 +140,8 @@ build:
 
     # the boot jdk should point to the last version of the previous major version
     # or the last previous version of the current major version
+    # https://github.com/adoptium/temurin25-binaries/releases
+    BOOT_JDK25_VERSION: 25.0.5.1+2
     # https://github.com/adoptium/temurin21-binaries/releases
     BOOT_JDK21_VERSION: 21.0.2+13
     # https://github.com/adoptium/temurin17-binaries/releases
