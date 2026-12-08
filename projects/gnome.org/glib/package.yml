@@ -95,6 +95,9 @@ build:
       working-directory: "{{prefix}}/include"
 
     - cp -a ../venv/lib/python{{deps.python.org.version.marketing}} "{{prefix}}"/lib
+    # only packaging is needed at runtime; a shipped pip shadows every dependent's own via PYTHONPATH
+    - run: rm -rf pip pip-*
+      working-directory: "{{prefix}}/lib/python{{deps.python.org.version.marketing}}/site-packages"
     - run: ln -s python{{deps.python.org.version.marketing}} python{{deps.python.org.version.major}}
       working-directory: "{{prefix}}/lib"
 
