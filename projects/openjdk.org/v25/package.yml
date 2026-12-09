@@ -1,0 +1,175 @@
+# OpenJDK 25 — current LTS.
+#
+# Split from the main openjdk.org recipe, mirroring the openjdk.org/v8
+# precedent. JDK 25+ needs the Xcode `metal` and `metallib` tools on darwin
+# to compile the AWT shaders.metallib (make/autoconf/toolchain.m4 in jdk25u
+# errors at configure time without them). On Xcode 26 they come with the
+# Metal Toolchain component: `xcodebuild -downloadComponent MetalToolchain`.
+#
+# Self-bootstrap: builds from the jdk25u sources using Temurin 25 as
+# boot JDK (JDK N can be built with a boot JDK of version N-1 or N).
+#
+# https://github.com/adoptium/temurin25-binaries/releases
+
+distributable:
+  url: https://github.com/openjdk/jdk25u/archive/{{version.tag}}.tar.gz
+  strip-components: 1
+
+versions:
+  # tags are like jdk-25.0.6+5, which should be 25.0.6.5
+  - github: openjdk/jdk25u/tags
+    transform: 'v => v.match(/jdk-25\.0\./) ? v.replace(/\+/, ".").replace(/^jdk-/, "") : undefined'
+
+interprets:
+  extensions: java
+  args: java
+
+dependencies:
+  giflib.sourceforge.io: '*'
+  harfbuzz.org: ^8
+  libjpeg-turbo.org: '*'
+  libpng.org: '*'
+  littlecms.com: '*'
+  openprinting.github.io/cups: '*'
+  info-zip.org/unzip: '*'
+  zlib.net: '*'
+  libzip.org: '*'
+  linux:
+    alsa-project.org/alsa-lib: '*'
+    freedesktop.org/fontconfig: '*'
+    freetype.org: '*'
+    x.org/x11: '*'
+    x.org/exts: '*'
+    x.org/xrandr: '*'
+    x.org/xrender: '*'
+    x.org/xt: '*'
+    x.org/xtst: '*'
+    info-zip.org/zip: '*'
+    darwinsys.com/file: '*'
+
+runtime:
+  env:
+    JAVA_HOME: '{{prefix}}'
+
+build:
+  dependencies:
+    linux:
+      llvm.org: ^16
+      gnu.org/make: '*'
+    gnu.org/autoconf: '*'
+    freedesktop.org/pkg-config: '*'
+    gnu.org/wget: '*'
+  script:
+    - run:
+        - BOOT_JDK_URL_VERSION="$(echo "${BOOT_JDK_VERSION}" | sed -e 's/\+/_/g' -e 's/-//g')"
+        - BOOT_JDK_URL="https://github.com/adoptium/temurin25-binaries/releases/download/jdk-${BOOT_JDK_VERSION}/OpenJDK25U-jdk_${BOOT_JDK_ARCH}_hotspot_${BOOT_JDK_URL_VERSION}.tar.gz"
+        - wget -c "${BOOT_JDK_URL}" -O - | tar xz -C . --strip-components=1
+      working-directory: boot-jdk
+    - run:
+        # NOTE: JDK 25 removed the --disable-hotspot-gtest option
+        - ARGS+=" --with-jvm-features=shenandoahgc --with-conf-name=release"
+        - MAKE_ARGS+=" CONF=release"
+    - bash configure $ARGS
+      --with-boot-jdk="$BOOT_JDK_DIR"
+      --with-version-build=$(echo {{version.raw}} | grep -o '[0-9]\+$')
+      --with-vendor-version-string="pkgx@$(pkgx --version | grep -o '[0-9]\+\.[0-9]\+\.[0-9]\+')"
+      --with-extra-cflags="$CFLAGS"
+      --with-extra-cxxflags="$CXXFLAGS"
+      --with-extra-ldflags="$LDFLAGS"
+    - make images $MAKE_ARGS
+    - mkdir -p {{prefix}}
+    - mv $JDK_DIR {{prefix}}/
+    - run:
+        # jni.h:45:10: fatal error: 'jni_md.h' file not found
+        - |
+          if test -d {{ hw.platform }}; then
+            mv {{ hw.platform }}/* .
+            rmdir {{ hw.platform }}
+            ln -s . {{ hw.platform }}
+          fi
+      working-directory: ${{prefix}}/include
+  env:
+    MAKE_ARGS: 'JOBS={{ hw.concurrency }}'
+    # https://github.com/adoptium/temurin25-binaries/releases
+    BOOT_JDK_VERSION: 25.0.5.1+2
+    darwin:
+      BOOT_JDK_DIR: $SRCROOT/boot-jdk/Contents/Home
+      JDK_DIR: build/*/images/jdk-bundle/jdk-{{version.marketing}}.{{version.patch}}.jdk/Contents/Home/*
+      # fix-machos needs room to rewrite install names
+      LDFLAGS: ${LDFLAGS:+$LDFLAGS }-Wl,-headerpad_max_install_names
+      ARGS:
+        - --enable-dtrace
+        - --with-sysroot=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+    linux:
+      BOOT_JDK_DIR: $SRCROOT/boot-jdk
+      JDK_DIR: build/*/images/jdk/*
+      ARGS:
+        - --with-x={{deps.x.org/x11.prefix}}
+        - --with-cups={{deps.openprinting.github.io/cups.prefix}}
+        - --with-fontconfig={{deps.freedesktop.org/fontconfig.prefix}}
+        - --with-freetype=system
+        - --with-stdc++lib=dynamic
+        - --with-toolchain-type=clang
+        - CXXFILT=llvm-cxxfilt
+    darwin/aarch64:
+      BOOT_JDK_ARCH: aarch64_mac
+    darwin/x86-64:
+      BOOT_JDK_ARCH: x64_mac
+    linux/aarch64:
+      BOOT_JDK_ARCH: aarch64_linux
+    linux/x86-64:
+      BOOT_JDK_ARCH: x64_linux
+    ARGS:
+      - --disable-warnings-as-errors
+      - --with-debug-level=release
+      - --with-jvm-variants=server
+      - --with-native-debug-symbols=none
+      - --with-vendor-bug-url="https://github.com/pkgxdev/pantry/issues"
+      - --with-vendor-name="pkgx"
+      - --with-vendor-url="https://github.com/pkgxdev/pantry"
+      - --with-vendor-vm-bug-url="https://github.com/pkgxdev/pantry/issues"
+      - --with-version-opt=""
+      - --with-version-pre=""
+      - --with-giflib=system
+      - --with-harfbuzz=system
+      - --with-lcms=system
+      - --with-libjpeg=system
+      - --with-libpng=system
+      - --with-zlib=system
+
+provides:
+  - bin/jar
+  - bin/jarsigner
+  - bin/java
+  - bin/javac
+  - bin/javadoc
+  - bin/javap
+  - bin/jcmd
+  - bin/jconsole
+  - bin/jdb
+  - bin/jdeprscan
+  - bin/jdeps
+  - bin/jfr
+  - bin/jhsdb
+  - bin/jimage
+  - bin/jinfo
+  - bin/jlink
+  - bin/jmap
+  - bin/jmod
+  - bin/jpackage
+  - bin/jps
+  - bin/jrunscript
+  - bin/jshell
+  - bin/jstack
+  - bin/jstat
+  - bin/jstatd
+  - bin/jwebserver
+  - bin/keytool
+  - bin/rmiregistry
+  - bin/serialver
+
+test:
+  script:
+    - java --version | grep {{version.marketing}}
+    - javac HelloWorld.java
+    - java HelloWorld | grep 'Hello, world!'
