@@ -1,13 +1,10 @@
 # OpenJDK 25 — current LTS.
 #
-# Linux-only split from the main openjdk.org recipe, mirroring the
-# openjdk.org/v8 precedent. JDK 25+ requires the full Xcode `metal` and
-# `metallib` tools on darwin to compile the AWT shaders.metallib
-# (make/autoconf/toolchain.m4 in jdk25u errors at configure time without
-# them, and make/modules/java.desktop/lib/ClientLibraries.gmk always
-# builds the shaders on macosx). Those tools ship only with a full
-# Xcode install — not the Command Line Tools our darwin builders have —
-# so a darwin source build is currently impossible.
+# Split from the main openjdk.org recipe, mirroring the openjdk.org/v8
+# precedent. JDK 25+ needs the Xcode `metal` and `metallib` tools on darwin
+# to compile the AWT shaders.metallib (make/autoconf/toolchain.m4 in jdk25u
+# errors at configure time without them). On Xcode 26 they come with the
+# Metal Toolchain component: `xcodebuild -downloadComponent MetalToolchain`.
 #
 # Self-bootstrap: builds from the jdk25u sources using Temurin 25 as
 # boot JDK (JDK N can be built with a boot JDK of version N-1 or N).
@@ -23,9 +20,6 @@ versions:
   - github: openjdk/jdk25u/tags
     transform: 'v => v.match(/jdk-25\.0\./) ? v.replace(/\+/, ".").replace(/^jdk-/, "") : undefined'
 
-platforms:
-  - linux
-
 interprets:
   extensions: java
   args: java
@@ -40,17 +34,18 @@ dependencies:
   info-zip.org/unzip: '*'
   zlib.net: '*'
   libzip.org: '*'
-  alsa-project.org/alsa-lib: '*'
-  freedesktop.org/fontconfig: '*'
-  freetype.org: '*'
-  x.org/x11: '*'
-  x.org/exts: '*'
-  x.org/xrandr: '*'
-  x.org/xrender: '*'
-  x.org/xt: '*'
-  x.org/xtst: '*'
-  info-zip.org/zip: '*'
-  darwinsys.com/file: '*'
+  linux:
+    alsa-project.org/alsa-lib: '*'
+    freedesktop.org/fontconfig: '*'
+    freetype.org: '*'
+    x.org/x11: '*'
+    x.org/exts: '*'
+    x.org/xrandr: '*'
+    x.org/xrender: '*'
+    x.org/xt: '*'
+    x.org/xtst: '*'
+    info-zip.org/zip: '*'
+    darwinsys.com/file: '*'
 
 runtime:
   env:
@@ -58,8 +53,9 @@ runtime:
 
 build:
   dependencies:
-    llvm.org: ^16
-    gnu.org/make: '*'
+    linux:
+      llvm.org: ^16
+      gnu.org/make: '*'
     gnu.org/autoconf: '*'
     freedesktop.org/pkg-config: '*'
     gnu.org/wget: '*'
@@ -94,13 +90,34 @@ build:
       working-directory: ${{prefix}}/include
   env:
     MAKE_ARGS: 'JOBS={{ hw.concurrency }}'
-    BOOT_JDK_DIR: $SRCROOT/boot-jdk
-    JDK_DIR: build/*/images/jdk/*
     # https://github.com/adoptium/temurin25-binaries/releases
     BOOT_JDK_VERSION: 25.0.5.1+2
-    aarch64:
+    darwin:
+      BOOT_JDK_DIR: $SRCROOT/boot-jdk/Contents/Home
+      JDK_DIR: build/*/images/jdk-bundle/jdk-{{version.marketing}}.{{version.patch}}.jdk/Contents/Home/*
+      # fix-machos needs room to rewrite install names
+      LDFLAGS: ${LDFLAGS:+$LDFLAGS }-Wl,-headerpad_max_install_names
+      ARGS:
+        - --enable-dtrace
+        - --with-sysroot=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+    linux:
+      BOOT_JDK_DIR: $SRCROOT/boot-jdk
+      JDK_DIR: build/*/images/jdk/*
+      ARGS:
+        - --with-x={{deps.x.org/x11.prefix}}
+        - --with-cups={{deps.openprinting.github.io/cups.prefix}}
+        - --with-fontconfig={{deps.freedesktop.org/fontconfig.prefix}}
+        - --with-freetype=system
+        - --with-stdc++lib=dynamic
+        - --with-toolchain-type=clang
+        - CXXFILT=llvm-cxxfilt
+    darwin/aarch64:
+      BOOT_JDK_ARCH: aarch64_mac
+    darwin/x86-64:
+      BOOT_JDK_ARCH: x64_mac
+    linux/aarch64:
       BOOT_JDK_ARCH: aarch64_linux
-    x86-64:
+    linux/x86-64:
       BOOT_JDK_ARCH: x64_linux
     ARGS:
       - --disable-warnings-as-errors
@@ -119,13 +136,6 @@ build:
       - --with-libjpeg=system
       - --with-libpng=system
       - --with-zlib=system
-      - --with-x={{deps.x.org/x11.prefix}}
-      - --with-cups={{deps.openprinting.github.io/cups.prefix}}
-      - --with-fontconfig={{deps.freedesktop.org/fontconfig.prefix}}
-      - --with-freetype=system
-      - --with-stdc++lib=dynamic
-      - --with-toolchain-type=clang
-      - CXXFILT=llvm-cxxfilt
 
 provides:
   - bin/jar
