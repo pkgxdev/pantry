@@ -1,0 +1,45 @@
+distributable:
+  url: https://github.com/hermes-labs-ai/lintlang/archive/refs/tags/{{version.tag}}.tar.gz
+  strip-components: 1
+
+versions:
+  github: hermes-labs-ai/lintlang/tags
+  ignore: /^devcontainer-/
+
+dependencies:
+  pkgx.sh: ">=1"
+
+build:
+  dependencies:
+    python.org: ~3.12
+  script:
+    - bkpyvenv stage "{{prefix}}" "{{version}}"
+    - '"{{prefix}}/venv/bin/pip" install .'
+    - bkpyvenv seal "{{prefix}}" lintlang
+
+provides:
+  - bin/lintlang
+
+test:
+  - test "$(lintlang --version)" = "lintlang {{version}}"
+  - run: |
+      cp "$FIXTURE" AGENTS.md
+      lintlang scan AGENTS.md --format json --fail-on fail > result.json
+      grep -F '"verdict": "PASS"' result.json
+    fixture: |
+      # Review instructions
+
+      Review the proposed changes before summarizing the result.
+  - run: |
+      mkdir -p review-controls
+      cp "$FIXTURE" review-controls/SKILL.md
+      status=0
+      lintlang scan review-controls/SKILL.md --format json --fail-on review > result.json || status=$?
+      test "$status" -eq 1
+      grep -F '"verdict": "REVIEW"' result.json
+    fixture: |
+      ---
+      name: wrong-directory-name
+      description: Review a proposed documentation change.
+      ---
+      Review the proposed changes before summarizing the result.
