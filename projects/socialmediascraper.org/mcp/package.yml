@@ -1,0 +1,55 @@
+distributable:
+  url: https://github.com/aistudio12/socialmediascraper-mcp-node/releases/download/v{{version}}/socialmediascraper-mcp-{{version}}.tgz
+  strip-components: 1
+
+display-name: SocialMediaScraper MCP
+
+versions:
+  - 0.1.1
+
+platforms:
+  - linux/x86-64
+
+dependencies:
+  nodejs.org: ^22
+
+build:
+  dependencies:
+    npmjs.com: ^11
+  script: |
+    node --input-type=module - <<'JS'
+    import {createHash} from 'node:crypto';
+    import {writeFileSync} from 'node:fs';
+    const resources = [
+      ['https://github.com/aistudio12/socialmediascraper-mcp-node/releases/download/v0.1.1/socialmediascraper-mcp-0.1.1.tgz', 'verified-source.tgz', '98d24faf67114de1596645e40f5808fe514c0acec27a0b8c410aa735439fcc0e'],
+      ['https://raw.githubusercontent.com/aistudio12/socialmediascraper-mcp-node/bd8a209862a32f5e713006b0451aa5ee10a4c816/examples/homebrew/npm-shrinkwrap.json', 'verified-lock.json', '3668fd9e3a8b40dd516329dcb7929032765f7bdc87f00fb51d0c372895a0997f'],
+      ['https://raw.githubusercontent.com/aistudio12/socialmediascraper-mcp-node/bd8a209862a32f5e713006b0451aa5ee10a4c816/examples/homebrew/smoke.cjs', 'verified-smoke.cjs', 'ee67d4e7e003aeb912f4c802261c9c9a1b1c4255033247529ee7df7c1798a74c'],
+    ];
+    for (const [url, file, digest] of resources) {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`Resource HTTP ${response.status}`);
+      const data = Buffer.from(await response.arrayBuffer());
+      if (createHash('sha256').update(data).digest('hex') !== digest) throw new Error('Resource SHA256 mismatch');
+      writeFileSync(file, data);
+    }
+    console.log('PKGX_MCP_RESOURCES_SHA256_OK resources=3');
+    JS
+    mkdir -p "{{prefix}}/libexec" "{{prefix}}/bin"
+    tar -xzf verified-source.tgz --strip-components=1 -C "{{prefix}}/libexec"
+    cp verified-lock.json "{{prefix}}/libexec/npm-shrinkwrap.json"
+    cp verified-smoke.cjs "{{prefix}}/libexec/smoke.cjs"
+    cd "{{prefix}}/libexec"
+    npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+    cat > "{{prefix}}/bin/socialmediascraper-mcp" <<'SH'
+    #!/bin/sh
+    set -eu
+    base=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+    exec node "$base/libexec/src/cli.js" "$@"
+    SH
+    chmod +x "{{prefix}}/bin/socialmediascraper-mcp"
+
+provides:
+  - bin/socialmediascraper-mcp
+
+test:
+  script: node "{{prefix}}/libexec/smoke.cjs" "{{prefix}}/bin/socialmediascraper-mcp"
