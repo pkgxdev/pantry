@@ -1,0 +1,27 @@
+distributable:
+  url: https://github.com/samvallad33/vestige/archive/refs/tags/v{{version}}.tar.gz
+  strip-components: 1
+
+versions:
+  github: samvallad33/vestige/releases/tags
+
+provides:
+  - bin/vestige-mcp
+  - bin/vestige
+  - bin/vestige-hook
+  - bin/vestige-restore
+  - bin/vestige-upgrade
+
+build:
+  dependencies:
+    rust-lang.org: '>=1.100'
+    rust-lang.org/cargo: '*'
+    cmake.org: '*'
+  script:
+    - cargo build --release --locked -p vestige-mcp -p vestige-hook -p vestige-upgrade
+    - mkdir -p {{prefix}}/bin
+    - cp target/release/vestige-mcp target/release/vestige target/release/vestige-hook target/release/vestige-restore target/release/vestige-upgrade {{prefix}}/bin/
+
+test:
+  - vestige-mcp --version | grep {{version}}
+  - vestige --version | grep {{version}}
