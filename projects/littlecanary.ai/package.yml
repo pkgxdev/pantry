@@ -1,0 +1,32 @@
+distributable:
+  url: https://files.pythonhosted.org/packages/source/l/little-canary/little_canary-{{version}}.tar.gz
+  strip-components: 1
+
+versions:
+  url: https://pypi.org/simple/little-canary/
+  match: /little_canary-(?!0\.[0-4]\.|0\.5\.0\.tar\.gz)\d+\.\d+\.\d+\.tar\.gz/
+  strip:
+    - /little_canary-/
+    - /\.tar\.gz/
+
+dependencies:
+  pkgx.sh: ">=1"
+
+build:
+  dependencies:
+    python.org: ~3.12
+  script:
+    - bkpyvenv stage "{{prefix}}" "{{version}}"
+    - '"{{prefix}}/venv/bin/pip" install .'
+    - bkpyvenv seal "{{prefix}}" little-canary
+
+provides:
+  - bin/little-canary
+
+test:
+  - test "$(little-canary --version)" = "little-canary {{version}}"
+  - |
+    little-canary demo --replay --json > replay.json
+    grep -F '"run_kind": "REPLAY"' replay.json >/dev/null
+    grep -F '"model_call": false' replay.json >/dev/null
+    grep -F '"command_status": "REPLAY VERIFIED"' replay.json >/dev/null
