@@ -1,0 +1,40 @@
+# https://pypi.org/project/csv-cleaner-lite/
+# CSV Cleaner Lite: trim whitespace, drop empty rows/columns, remove exact duplicates locally
+
+distributable:
+  url: https://files.pythonhosted.org/packages/source/c/csv-cleaner-lite/csv_cleaner_lite-{{version}}.tar.gz
+  strip-components: 1
+
+versions:
+  url: https://pypi.org/simple/csv-cleaner-lite/
+  match: /csv_cleaner_lite-\d+\.\d+\.\d+\.tar\.gz/
+  strip:
+    - /csv_cleaner_lite-/
+    - /\.tar\.gz/
+
+dependencies:
+  pkgx.sh: ">=1"
+  python.org: "~3.11"
+
+runtime:
+  env:
+    PYTHONPATH: ${{prefix}}/venv/lib/python{{deps.python.org.version.marketing}}/site-packages
+
+build:
+  dependencies:
+    python.org: "~3.11"
+  script:
+    - bkpyvenv stage {{prefix}} {{version}}
+    # stdlib-only package, no third-party dependencies to resolve
+    - "{{prefix}}/venv/bin/pip install ."
+    - bkpyvenv seal {{prefix}} csv-cleaner-lite
+
+provides:
+  - bin/csv-cleaner-lite
+
+test:
+  - csv-cleaner-lite --help | grep -i csv
+  - printf ' a , b \n1,2\n1,2\n' > in.csv
+  - csv-cleaner-lite --input in.csv --output out.csv
+  - grep -x 'a,b' out.csv
+  - grep -x '1,2' out.csv
