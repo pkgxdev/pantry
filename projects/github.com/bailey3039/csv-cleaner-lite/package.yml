@@ -1,40 +1,31 @@
-# https://pypi.org/project/csv-cleaner-lite/
-# CSV Cleaner Lite: trim whitespace, drop empty rows/columns, remove exact duplicates locally
+# https://github.com/bailey3039/csv-cleaner-toolkit
+# csv-cleaner-lite: trim cells, drop empty rows/columns, dedupe rows
+# (free lite tier, up to 50 data rows per run, MIT)
 
 distributable:
-  url: https://files.pythonhosted.org/packages/source/c/csv-cleaner-lite/csv_cleaner_lite-{{version}}.tar.gz
+  url: https://static.crates.io/crates/csv-cleaner-lite/csv-cleaner-lite-{{version}}.crate
   strip-components: 1
 
 versions:
-  url: https://pypi.org/simple/csv-cleaner-lite/
-  match: /csv_cleaner_lite-\d+\.\d+\.\d+\.tar\.gz/
-  strip:
-    - /csv_cleaner_lite-/
-    - /\.tar\.gz/
-
-dependencies:
-  pkgx.sh: ">=1"
-  python.org: "~3.11"
-
-runtime:
-  env:
-    PYTHONPATH: ${{prefix}}/venv/lib/python{{deps.python.org.version.marketing}}/site-packages
+  - 0.1.2
 
 build:
   dependencies:
-    python.org: "~3.11"
-  script:
-    - bkpyvenv stage {{prefix}} {{version}}
-    # stdlib-only package, no third-party dependencies to resolve
-    - "{{prefix}}/venv/bin/pip install ."
-    - bkpyvenv seal {{prefix}} csv-cleaner-lite
+    rust-lang.org/cargo: '*'
+  script: cargo install --locked --path . --root {{prefix}}
 
 provides:
   - bin/csv-cleaner-lite
 
 test:
-  - csv-cleaner-lite --help | grep -i csv
-  - printf ' a , b \n1,2\n1,2\n' > in.csv
-  - csv-cleaner-lite --input in.csv --output out.csv
-  - grep -x 'a,b' out.csv
-  - grep -x '1,2' out.csv
+  - csv-cleaner-lite --help 2>&1 | grep -i usage
+  - run: |
+      csv-cleaner-lite $FIXTURE > out.csv
+      grep -q '^Alice,a@x.com$' out.csv
+      test "$(wc -l < out.csv | tr -d ' ')" = "3"
+    fixture: |
+      name, email
+       Alice , a@x.com
+      ,
+      Alice,a@x.com
+      Bob,b@x.com
