@@ -1,0 +1,39 @@
+# https://github.com/bailey3039/invoicesheet
+# InvoiceSheet Lite: convert up to 10 invoice PDFs to an Excel workbook locally
+
+distributable:
+  url: https://files.pythonhosted.org/packages/source/i/invoicesheet-lite/invoicesheet_lite-{{version}}.tar.gz
+  strip-components: 1
+
+versions:
+  url: https://pypi.org/simple/invoicesheet-lite/
+  match: /invoicesheet_lite-\d+\.\d+\.\d+\.tar\.gz/
+  strip:
+    - /invoicesheet_lite-/
+    - /\.tar\.gz/
+
+dependencies:
+  pkgx.sh: ">=1"
+  python.org: "~3.11"
+
+runtime:
+  env:
+    PYTHONPATH: ${{prefix}}/venv/lib/python{{deps.python.org.version.marketing}}/site-packages
+
+build:
+  dependencies:
+    python.org: "~3.11"
+  script:
+    - bkpyvenv stage {{prefix}} {{version}}
+    # pip resolves the pure-python deps (pypdf, openpyxl) from PyPI;
+    # neither has a pantry entry, same pattern as magic-wormhole.
+    - "{{prefix}}/venv/bin/pip install ."
+    - bkpyvenv seal {{prefix}} invoicesheet-lite
+
+provides:
+  - bin/invoicesheet-lite
+
+test:
+  - invoicesheet-lite --version | tee out
+  - grep {{version}} out
+  - invoicesheet-lite --help | grep -i invoice
