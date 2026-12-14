@@ -1,0 +1,32 @@
+distributable:
+  url: https://github.com/pierre-borckmans/clove/archive/refs/tags/v{{version}}.tar.gz
+  strip-components: 1
+
+display-name: Clove
+
+versions:
+  github: pierre-borckmans/clove
+
+provides:
+  - bin/clove
+
+# clove drives `git worktree` (and other git plumbing) for everything it
+# does, so git must be along at runtime. Upstream's `clove doctor`
+# requires git >=2.38.
+dependencies:
+  git-scm.org: '>=2.38'
+
+build:
+  dependencies:
+    rust-lang.org: '>=1.88' # workspace rust-version in upstream Cargo.toml
+    rust-lang.org/cargo: '*'
+  script:
+    # upstream stamps the tag version into Cargo.toml/Cargo.lock (the
+    # workspace version on main is stale); without this, --version would
+    # not match the packaged version
+    - bash scripts/ci/set-version.sh v{{version}}
+    - cargo install --locked --path crates/clove-cli --root "{{prefix}}"
+
+test:
+  - clove --version | grep "{{version}}"
+  - clove --help | grep "init"
