@@ -1,0 +1,25 @@
+distributable:
+  url: https://github.com/Mattbusel/throng/archive/refs/tags/{{version.tag}}.tar.gz
+  strip-components: 1
+
+display-name: throng
+
+provides:
+  - bin/throng
+
+versions:
+  github: Mattbusel/throng
+
+build:
+  dependencies:
+    rust-lang.org: '>=1.85'
+    rust-lang.org/cargo: '*'
+  # The CLI, terminal session and MCP server. The `desktop` feature (Tauri app) is
+  # off: it needs webkit2gtk on Linux and ships separately as installers.
+  script: cargo install --locked --no-default-features --path crates/app --root {{prefix}}
+
+test:
+  - throng --version | tee out
+  - grep {{version}} out
+  - throng --help | grep -q 'check'
+  - throng check --help
