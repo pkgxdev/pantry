@@ -14,6 +14,12 @@ platforms:
   - darwin/aarch64
   - linux/x86-64
 
+warnings:
+  - vendored
+
+dependencies:
+  gnu.org/binutils: "*" # verify-leaf disassembles through a GNU objdump
+
 companions:
   ziglang.org: 0.14.1
   nodejs.org: "*"
@@ -23,22 +29,43 @@ build:
   dependencies:
     nodejs.org: "*"
     npmjs.com: "*"
+    curl.se: "*"
+  env:
+    darwin/aarch64:
+      ASSET: zero-darwin-arm64
+    linux/x86-64:
+      ASSET: zero-linux-musl-x64
   script:
-    - if test -f package-lock.json; then
-    - npm ci
-    - else
-    - npm install
-    - fi
-    - make -C native/zero-c OUT={{prefix}}/.zero/bin/zero
-    - cp -a bin scripts node_modules skills skill-data {{prefix}}/
+    - run:
+        - if test -f package-lock.json; then
+        - npm ci
+        - else
+        - npm install
+        - fi
+        - make -C native/zero-c OUT={{prefix}}/.zero/bin/zero
+        - cp -a bin scripts node_modules skills skill-data {{prefix}}/
+      if: <0.10
+    # 0.10 is a rewrite: one scriptc-compiled binary, no bin/ skills/ or native/zero-c. Source
+    # builds need glibc 2.33 for scriptc's own binary (CI builds on 2.28), so vendor the release.
+    - run:
+        - curl -fL https://github.com/vercel-labs/zerolang/releases/download/{{version.tag}}/$ASSET -o zero
+        - install -Dm755 zero {{prefix}}/bin/zero
+      if: ">=0.10"
 
 provides:
   - bin/zero
 
 test:
-  - zero skills get zero --json
+  - run: zero skills get zero --json
+    if: <0.10
   - zero --version | tee out
   - grep "zero {{version}}" out
+  - run:
+      - zero verify-leaf --hex "31 c0 c3"
+      # a raw syscall is outside the leaf subset, so verify-leaf must exit 1
+      - zero verify-leaf --hex "0f 05 c3" > out || test $? = 1
+      - grep opcode-not-allowed out
+    if: ">=0.10"
   - run: cp $FIXTURE main.0
     if: <0.1.4
     fixture: |
@@ -61,7 +88,7 @@ test:
         if == answer() 42
           check world.out.write "math works\n"
   - run: cp $FIXTURE main.0
-    if: ">=0.2.0"
+    if: ">=0.2.0<0.10"
     fixture: |
       fn answer() -> i32 {
           return 40 + 2
@@ -80,5 +107,6 @@ test:
       - zero import main.0 --out main.graph
       - zero check main.graph
       - zero run main.graph | tee out
-    if: ">=0.3"
-  - test "$(cat out)" = "math works"
+    if: ">=0.3<0.10"
+  - run: test "$(cat out)" = "math works"
+    if: <0.10
