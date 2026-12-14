@@ -36,5 +36,12 @@ build:
 test:
   - rhash --version
   - echo -n test > test
+  - run:
+      - uname -m; sw_vers -productVersion; sysctl -n machdep.cpu.brand_string machdep.cpu.features machdep.cpu.leaf7_features
+      - otool -L $(command -v rhash)
+      - otool -l {{prefix}}/lib/librhash.1.4.7.dylib | grep -A2 -E "LC_ID_DYLIB|LC_RPATH"
+      - codesign -dvv {{prefix}}/bin/rhash 2>&1; codesign -dvv {{prefix}}/lib/librhash.1.4.7.dylib 2>&1
+      - lldb -b -o run -o bt -o "register read rip" -o "disassemble -p -c 6" -- $(command -v rhash) --crc32 test 2>&1 | tail -40
+    if: darwin/x86-64
   - echo -n a94a8fe5ccb19ba61c4c0873d391e987982fbbd3 test > test.sha1
   - rhash -c test.sha1
