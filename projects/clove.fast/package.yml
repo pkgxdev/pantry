@@ -30,6 +30,25 @@ build:
     - bash scripts/ci/set-version.sh v{{version}}
     - cargo install --locked --path crates/clove-cli --root "{{prefix}}"
 
-test:
-  - clove --version | grep "{{version}}"
-  - clove --help | grep "init"
+test:  
+  env:  
+    WORK: $(mktemp -d)  
+    HOME: $WORK/home  
+  script:  
+    - clove --version | tee out  
+    - grep {{version}} out  
+    - clove --help | tee out  
+    - grep init out  
+    - run: git init -q repo  
+      working-directory: $WORK  
+    - run:  
+      - git config user.email pkgx@pkgx.dev  
+      - git config user.name pkgx  
+      - touch file.txt  
+      - git add file.txt  
+      - git commit -qm init  
+      - clove list 2>&1 | tee out  
+      - grep -i "no clones" out  
+      - clove status | tee out  
+      - grep -i golden out  
+      working-directory: $WORK/repo
