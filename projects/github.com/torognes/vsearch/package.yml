@@ -21,10 +21,17 @@ build:
     linux:
       gnu.org/gcc: 14
   script:
-    - test -f configure || ./autogen.sh
-    - ./configure --prefix="{{prefix}}"
-    - make --jobs {{ hw.concurrency }}
-    - make install
+    - run:
+        - test -f configure || ./autogen.sh
+        - ./configure --prefix="{{prefix}}"
+        - make --jobs {{ hw.concurrency }}
+        - make install
+      if: <2.33
+    # 2.33 replaced autotools with a plain Makefile
+    - run:
+        - make --jobs {{ hw.concurrency }} PREFIX="{{prefix}}"
+        - make install PREFIX="{{prefix}}"
+      if: '>=2.33'
 
 test:
   - (vsearch --version 2>&1 || true) | grep "{{version.raw}}"
