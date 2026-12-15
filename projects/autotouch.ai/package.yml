@@ -1,0 +1,38 @@
+distributable:
+  url: https://github.com/Autotouch-AI/autotouch-go/archive/refs/tags/{{version.tag}}.tar.gz
+  strip-components: 1
+
+display-name: Autotouch AI CLI
+description: Official CLI for the Autotouch AI REST API (https://www.autotouch.ai)
+license: MIT
+
+versions:
+  github: Autotouch-AI/autotouch-go
+  ignore: /^0\.1\./
+
+provides:
+  - bin/autotouch
+
+build:
+  dependencies:
+    go.dev: ^1.21
+  script:
+    - go build $ARGS -ldflags="$GO_LDFLAGS" ./cmd/autotouch
+  env:
+    ARGS:
+      - -v
+      - -trimpath
+      - -o {{prefix}}/bin/autotouch
+    GO_LDFLAGS:
+      - -s
+      - -w
+      - -X=main.version={{version}}
+    linux:
+      # or segmentation fault
+      # fix found here https://github.com/docker-library/golang/issues/402#issuecomment-982204575
+      GO_LDFLAGS:
+        - -buildmode=pie
+
+test:
+  - test "$(autotouch --version)" = "autotouch {{version}}"
+  - autotouch --help | grep -F "https://www.autotouch.ai"
