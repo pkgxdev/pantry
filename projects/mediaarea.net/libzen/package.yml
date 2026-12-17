@@ -10,6 +10,10 @@ build:
   dependencies:
     cmake.org: ^3
   script:
+    # glibc >= 2.28 already declares struct statx in <sys/stat.h>; 0.4.42 also includes
+    # <linux/stat.h> under that condition, which redefines it
+    - run: sed -i "/#include <linux\/stat.h>/d" Source/ZenLib/File.cpp
+      if: linux
     - cmake -S Project/CMake -B build $ARGS
     - cmake --build build
     - cmake --install build
