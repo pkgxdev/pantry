@@ -1,9 +1,12 @@
 distributable:
-  url: https://github.com/ziglang/zig/archive/refs/tags/{{version}}.tar.gz
+  url: https://ziglang.org/download/{{version}}/zig-{{version}}.tar.xz
   strip-components: 1
 
+# the github mirror stopped at 0.15.2 (zig moved to codeberg); releases are
+# still listed in the download index
 versions:
-  github: ziglang/zig/tags
+  url: https://ziglang.org/download/index.json
+  match: /(?<=download\/)\d+\.\d+\.\d+(?=\/zig-\d)/
 
 warnings:
   - vendored
@@ -20,32 +23,53 @@ build:
     curl.se: '*'
     gnu.org/tar: '*'
     tukaani.org/xz: '*'
-  script: |
-    case "{{hw.platform}}+{{hw.arch}}" in
-      darwin+aarch64) PLATFORM="macos-aarch64" ;;
-      darwin+x86-64)  PLATFORM="macos-x86_64"  ;;
-      linux+aarch64)  PLATFORM="linux-aarch64" ;;
-      linux+x86-64)   PLATFORM="linux-x86_64"  ;;
-    esac
+  script:
+    - run: |
+        case "{{hw.platform}}+{{hw.arch}}" in
+          darwin+aarch64) PLATFORM="macos-aarch64" ;;
+          darwin+x86-64)  PLATFORM="macos-x86_64"  ;;
+          linux+aarch64)  PLATFORM="linux-aarch64" ;;
+          linux+x86-64)   PLATFORM="linux-x86_64"  ;;
+        esac
+      if: <0.14.1
+    # why? why reverse the order of the platforms?
+    - run: |
+        case "{{hw.platform}}+{{hw.arch}}" in
+          darwin+aarch64) PLATFORM="aarch64-macos" ;;
+          darwin+x86-64)  PLATFORM="x86_64-macos"  ;;
+          linux+aarch64)  PLATFORM="aarch64-linux" ;;
+          linux+x86-64)   PLATFORM="x86_64-linux"  ;;
+        esac
+      if: '>=0.14.1'
 
-    curl -Lfo zig.tar.xz "https://ziglang.org/download/{{ version }}/zig-${PLATFORM}-{{ version }}.tar.xz"
-    tar Jxf zig.tar.xz
+    - curl -Lfo zig.tar.xz "https://ziglang.org/download/{{ version }}/zig-${PLATFORM}-{{ version }}.tar.xz"
+    - tar Jxf zig.tar.xz
 
-    mkdir -p "{{ prefix }}/bin"
-    mv zig-${PLATFORM}-{{ version }}/zig "{{ prefix }}/bin/zig"
-    mv zig-${PLATFORM}-{{ version }}/lib "{{ prefix }}"
+    - install -Dm755 zig-${PLATFORM}-{{ version }}/zig "{{ prefix }}/bin/zig"
+    - cp -a zig-${PLATFORM}-{{ version }}/lib "{{ prefix }}"
 
 test:
-  script: |
-    cp $FIXTURE hello.zig
-    zig build-exe hello.zig
-    ./hello
-  fixture: |
-      const std = @import("std");
-      pub fn main() !void {
-          const stdout = std.io.getStdOut().writer();
-          try stdout.print("Hello, world!", .{});
-      }
+  - test "$(zig version)" = "{{version}}"
+  - run: zig build-exe $FIXTURE --name hello
+    if: <0.15
+    fixture:
+      extname: zig
+      content: |
+        const std = @import("std");
+        pub fn main() !void {
+            const stdout = std.io.getStdOut().writer();
+            try stdout.print("Hello, world!", .{});
+        }
+  - run: zig build-exe $FIXTURE --name hello
+    if: '>=0.15'
+    fixture:
+      extname: zig
+      content: |
+        const std = @import("std");
+        pub fn main() !void {
+            std.log.info("Hello, world!", .{});
+        }
+  - ./hello
 
 provides:
   - bin/zig

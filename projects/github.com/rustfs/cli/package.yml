@@ -1,0 +1,22 @@
+distributable:
+  url: git+https://github.com/rustfs/cli
+  ref: ${{ version.tag }}
+
+versions:
+  github: rustfs/cli
+
+build:
+  dependencies:
+    rust-lang.org/cargo: "*"
+    github.com/mikefarah/yq: ">=4" # safe-edit toml version field
+  script:
+    # missed version bump; version lives in [workspace.package]
+    - yq -i '.workspace.package.version = "{{version}}"' Cargo.toml
+    - cargo install --locked --path crates/cli --root {{prefix}}
+
+provides:
+  - bin/rc
+
+test:
+  - rc --version | tee out
+  - grep "rc {{version}}" out

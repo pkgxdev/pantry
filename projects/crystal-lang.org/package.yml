@@ -11,7 +11,7 @@ warnings:
   - vendored
 
 companions:
-  crystal-lang.org/shards: '*'
+  crystal-lang.org/shards: "*"
 
 dependencies:
   hboehm.info/gc: ^8
@@ -27,14 +27,14 @@ dependencies:
 
 runtime:
   env:
-    CRYSTAL_LINK_FLAGS: -Wl,-rpath,{{pkgx.prefix}}
+    CRYSTAL_LINK_FLAGS: -Wl,-rpath,{{prefix}}/../..
     CRYSTAL_PATH: ${{prefix}}/lib:$CRYSTAL_PATH
 
 build:
   dependencies:
-    curl.se: '*'
+    curl.se: "*"
     linux/aarch64:
-      gnu.org/binutils: '*' # ar
+      gnu.org/binutils: "*" # ar
   script:
     # third party support for linux-aarch64
     - run: |
@@ -56,6 +56,15 @@ build:
     - cp .build/crystal "{{prefix}}/bin/crystal.bin"
     - cp props/shim "{{prefix}}/bin/crystal"
     - cp -a src "{{prefix}}/lib"
+
+    # regression in 1.14.0
+    - run: |
+        if test "{{hw.platform}}" = "darwin"; then
+          sed -i 's/mask = LibC::SigsetT.new$/mask = LibC::SigsetT.new(0_u32)/' pthread.cr
+        fi
+      working-directory: ${{prefix}}/lib/crystal/system/unix
+      if: =1.14.0
+
   env:
     CRYSTAL_LIBRARY_PATH: $LD_LIBRARY_PATH
     PATH: $SRCROOT/.bootstrap/bin:$PATH

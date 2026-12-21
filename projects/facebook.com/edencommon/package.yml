@@ -6,23 +6,43 @@ versions:
   github: facebookexperimental/edencommon/tags
 
 dependencies:
-  facebook.com/folly: '*'
-  gflags.github.io: '*'
-  google.com/glog: '*'
-  facebook.com/fb303: '*' # since 2024.03.18.00
-  facebook.com/mvfst: '*' # since 2024.03.18.00
+  facebook.com/folly: "*"
+  gflags.github.io: "*"
+  google.com/glog: "*"
+  facebook.com/fb303: "*" # since 2024.03.18.00
+  facebook.com/mvfst: "*" # since 2024.03.18.00
   openssl.org: ^1.1
   sourceware.org/bzip2: ^1
+  boost.org: ~1.88
+  linux:
+    gnu.org/gcc/libstdcxx: 14
 
 build:
   dependencies:
-    cmake.org: '*'
-    google.com/googletest: '*'
-    boost.org: ^1
-
+    cmake.org: "*"
+    google.com/googletest: "*"
+    linux:
+      gnu.org/gcc: 14
   script:
+    # the facebook libs release in lockstep; a sibling resolved at another
+    # version (a weekly build racing its deps) must fail, not link mixed ABIs
+    - test "{{deps.facebook.com/folly.version}}" = "{{version}}"
+    - test "{{deps.facebook.com/fb303.version}}" = "{{version}}"
+    - test "{{deps.facebook.com/mvfst.version}}" = "{{version}}"
     # omit building py library
     - sed -i 's/COMPONENTS cpp2 py)/COMPONENTS cpp2)/' CMakeLists.txt
+    # fix timeouts
+    - run: sed -i 's/add_subdirectory(test)/#add_subdirectory(test)/' {os,utils}/CMakeLists.txt
+      working-directory: eden/common
+    # GCC 14's C++20 string_view does not construct directly from std::string
+    - run: sed -i -f $PROP String.h
+      working-directory: eden/common/utils
+      if: ">=2026.6.8"
+      prop: |
+        /#include <fmt\/core\.h>/a\
+        #include <string>
+        s/std::string_view{s}/std::string_view{s.data(), s.size()}/
+
     - cmake -S . -B _build $ARGS
     - cmake --build _build
     - cmake --install _build
@@ -35,16 +55,21 @@ build:
       - -DCMAKE_VERBOSE_MAKEFILE=ON
       - -Wno-dev
       - -DBUILD_TESTING=OFF
+      - -DCMAKE_CXX_STANDARD=20
+      - -DCMAKE_CXX_STANDARD_REQUIRED=ON
     linux:
-      CC: clang
-      CXX: clang++
-      LD: clang
-    linux/aarch64:
       ARGS:
         - -DCMAKE_C_FLAGS=-fPIC
         - -DCMAKE_CXX_FLAGS=-fPIC
-        - -DCMAKE_EXE_LINKER_FLAGS=-pie
+        - -DCMAKE_EXE_LINKER_FLAGS=-Wl,-pie
 
 test:
-  - clang++ -std=c++17 test.cc -o test -ledencommon_utils -lfolly -lglog -lfmt
-  - ./test 1
+  dependencies:
+    linux:
+      gnu.org/gcc: 14
+  script:
+    - c++ -std=c++20 -DGLOG_USE_GLOG_EXPORT test.cc -o test -ledencommon_utils -lfolly -lglog -lfmt $EXTRA
+    - ./test 1
+  env:
+    linux:
+      EXTRA: -lc++abi
