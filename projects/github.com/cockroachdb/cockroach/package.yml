@@ -189,11 +189,14 @@ build:
       done
       test -n "$BIN" || { echo "cockroach-short binary not found:"; ls -la _bazel bazel-bin 2>/dev/null; exit 1; }
       install -D -m755 "$BIN" "{{prefix}}/bin/cockroach"
+    # the CockroachDB license requires a copy to travel with the binary
+    - install -D -m644 LICENSE {{prefix}}/LICENSE
     # do not leave the bazel cache behind
     - bazel clean --expunge || true
 
 test:
-  - |
-    out=$(cockroach version 2>&1 || true)
-    printf '%s\n' "$out"
-    printf '%s' "$out" | grep -qiE '{{version}}|CockroachDB'
+  - cockroach version | grep {{version}}
+  # boot a throwaway in-memory node and run a query on it
+  - cockroach start-single-node --insecure --store=type=mem,size=1GiB --listen-addr=localhost:26257 --http-addr=localhost:8089 --pid-file=crdb.pid --background
+  - trap "kill $(cat crdb.pid)" EXIT
+  - cockroach sql --insecure --host=localhost:26257 -e "select 6*7" | grep 42
