@@ -1,6 +1,6 @@
 distributable:
-  url: https://github.com/elizaOS/eliza/archive/refs/tags/{{version.tag}}.tar.gz
-  strip-components: 1
+  url: git+https://github.com/elizaOS/eliza.git
+  ref: "{{version.tag}}"
 
 display-name: elizaOS
 
@@ -13,49 +13,111 @@ versions:
 
 provides:
   - bin/eliza
+  - bin/elizaos
 
 dependencies:
-  python.org: '>=2.7'
-  nodejs.org: ~23.3
-  pnpm.io: '*'
+  python.org: ">=2.7"
+  nodejs.org: ">=24<25"
+  pnpm.io: "*" # prior to 1.0.5
+  bun.sh: ^1.2 # since 1.0.5
 
 companions:
   git-scm.org: 2
-  ffmpeg.org: '*'
+  ffmpeg.org: "*"
 
 build:
   dependencies:
     python.org: ~3.10 # node-gyp doesn't like later pythons
-    pnpm.io: 9.12.3
-    curl.se: '*'
-    gnu.org/patch: '*'
+    pnpm.io: =9.15.7
+    curl.se: "*"
+    gnu.org/patch: "*"
+    gnu.org/sed: "*" # otherwise, weird path issues
+    git-scm.org: "*" # as of 1.0.9 for git submodules
+    # biome 2.6.6 from source: the build calls it from PATH, not the npm binary (needs glibc 2.29)
+    biomejs.dev: =2.6.6
   script:
     - run: curl 'https://github.com/adimverse/eliza/commit/d577fda887820e188b0e017f9869185be9fb3bc7.patch' | patch -p1
-      if: '>=0.1.8<0.1.9'
+      if: ">=0.1.8<0.1.9"
     # weird SSL error; guessing the cert path isn't
     # making it in
-    - run: sed -i 's/curl /curl -k /' package.json
+    - run: |
+        if test -f package.json; then
+          sed -i 's/curl /curl -k /' package.json
+        fi
       working-directory: packages/plugin-pyth-data
       if: linux
-    - pnpm install --no-frozen-lockfile
-    - pnpm run build
+    - run: pnpm install
+      if: <1.0.5
+    - run:
+        # missing directory
+        - mkdir -p plugin-specification
+        - bun install
+      if: ">=1.0.5<2"
+    # the build calls the source-built biome by full path: bun run puts node_modules/.bin first, and its npm binary needs glibc 2.29
+    - run: |
+        BIOME={{deps.biomejs.dev.prefix}}/bin/biome
+        sed -i -e '/import.meta.resolve("@biomejs\/biome\/bin\/biome")/d' -e "s#^  process\.execPath,\$#  \"$BIOME\",#" plugins/plugin-native-browser-surface/scripts/build-control-channel.mjs
+        sed -i "s#spawnSync(process.execPath,\[createRequire(import.meta.url).resolve('@biomejs/biome/bin/biome'),#spawnSync('$BIOME',[#" plugins/plugin-workflow/scripts/build-windows-lease-resource.ts
+        sed -i -e "s#^  process.execPath,#  '$BIOME',#" -e "s#require.resolve('@biomejs/biome/bin/biome'), ##" plugins/plugin-workflow/scripts/build-worker-lease-prelude.ts
+        sed -i "s#execFileSync(bunx, \[\"@biomejs/biome\", #execFileSync(\"$BIOME\", [#" packages/ui/scripts/bake-view-icons.ts
+        grep -q "\"$BIOME\"," plugins/plugin-native-browser-surface/scripts/build-control-channel.mjs
+        grep -q "spawnSync('$BIOME'" plugins/plugin-workflow/scripts/build-windows-lease-resource.ts
+        grep -q "^  '$BIOME'," plugins/plugin-workflow/scripts/build-worker-lease-prelude.ts
+        grep -q "execFileSync(\"$BIOME\"" packages/ui/scripts/bake-view-icons.ts
+        ! grep -rq 'biomejs/biome/bin' plugins/plugin-native-browser-surface/scripts plugins/plugin-workflow/scripts
+      if: ">=2"
+    - run:
+        # v2 includes a stale duplicate workspace on some tags
+        - rm -rf packages/browser-bridge
+        - bun install
+      if: ">=2"
+    - run: bun packages/scripts/run-turbo.ts run build --filter=@elizaos/agent... --concurrency=4 --output-logs=errors-only
+      if: ">=2.0.5"
+    - run: sed -i '/bunx --bun @biomejs\/biome format --write/,/});/d' packages/elizaos/build.ts
+      if: ">=2<2.0.5"
+
+    # needs to find the module in the pnpm cache
+    - run: ln -s {{deps.pnpm.io.prefix}} {{deps.pnpm.io.version}}
+      working-directory: $PNPM_HOME/.tools/pnpm
+      if: ">=0.25.19<1.0.5"
+
+    - run: pnpm run build
+      if: <1.0.5
+    - run: bun run build
+      if: ">=1.0.5<2"
+    - run:
+        - bun run build
+        # the biome format plugin is a dev dependency that adds a postbuild step to format the code, but it needs newer glibc on linux and it's not necessary since we're not including the source files
+        - sed -i '/bunx --bun @biomejs\/biome format --write/,/});/d' build.ts
+      working-directory: packages/elizaos
+      if: ">=2<2.0.5"
+
     # adapted from their Dockerfile
     - run:
-        - cp $SRCROOT/package.json .
-        - cp $SRCROOT/pnpm-workspace.yaml .
-        - cp $SRCROOT/.npmrc .
-        - cp $SRCROOT/turbo.json .
-        - cp -R $SRCROOT/node_modules .
-        - cp -R $SRCROOT/agent .
-        - cp -R $SRCROOT/client .
-        - cp $SRCROOT/lerna.json .
-        - cp -R $SRCROOT/packages .
-        - cp -R $SRCROOT/scripts .
-        - cp -R $SRCROOT/characters .
-        - cp $SRCROOT/.env.example .
+        - for FILE in $FILES; do
+        - if test -f $SRCROOT/$FILE; then cp $SRCROOT/$FILE .; fi
+        - done
+        - for DIR in $DIRS; do
+        - if test -d $SRCROOT/$DIR; then cp -R $SRCROOT/$DIR .; fi
+        - done
       working-directory: ${{prefix}}/libexec
+      if: <2
+
+    # v2 is primarily the elizaos CLI; avoid copying the whole monorepo
+    - run:
+        - mkdir -p packages
+        - cp -R $SRCROOT/node_modules .
+        - cp -R $SRCROOT/packages/elizaos packages/
+      working-directory: ${{prefix}}/libexec
+      if: ">=2<2.0.5"
+    - run:
+        - cp -R $SRCROOT/node_modules $SRCROOT/packages $SRCROOT/plugins $SRCROOT/package.json .
+      working-directory: ${{prefix}}/libexec
+      if: ">=2.0.5"
+
     - run: install -Dm755 $PROP eliza
       working-directory: ${{prefix}}/bin
+      if: <1.0.5
       prop: |
         #!/bin/sh
 
@@ -86,7 +148,101 @@ build:
 
         # start the client
         pnpm start:client
-  skip: fix-patchelf # takes 4+ hours
+
+    - run: install -Dm755 $PROP eliza
+      working-directory: ${{prefix}}/bin
+      if: ">=1.0.5<2"
+      prop: |
+        #!/bin/sh
+
+        # add --help and --version flags
+        if [ "$1" = "--help" ]; then
+          echo "This is a simple wrapper to start the elizaOS server and client."
+          exit 0
+        elif [ "$1" = "--version" ]; then
+          echo "elizaOS {{version}}"
+          exit 0
+        fi
+
+        # change to the libexec directory
+        cd "$(dirname "$(readlink -f "$0")")/../libexec" || exit 1
+
+        bun run start
+
+    - run:
+        - install -Dm755 $PROP eliza
+        - ln -s eliza elizaos
+      working-directory: ${{prefix}}/bin
+      if: ">=2<2.0.5"
+      prop: |
+        #!/bin/sh
+
+        SELF="$0"
+        case "$SELF" in
+          */*) ;;
+          *) SELF="$(command -v "$0")" ;;
+        esac
+        BINDIR="$(cd "$(dirname "$SELF")" && pwd)"
+
+        if [ "$1" = "--version" ]; then
+          echo "elizaOS {{version}}"
+          exit 0
+        fi
+
+        exec node "$BINDIR/../libexec/packages/elizaos/dist/cli.js" "$@"
+
+    - run:
+        - install -Dm755 $PROP eliza
+        - ln -s eliza elizaos
+      working-directory: ${{prefix}}/bin
+      if: ">=2.0.5"
+      prop: |
+        #!/bin/sh
+
+        SELF="$0"
+        case "$SELF" in
+          */*) ;;
+          *) SELF="$(command -v "$0")" ;;
+        esac
+        BINDIR="$(cd "$(dirname "$SELF")" && pwd)"
+
+        if [ "$1" = "--version" ]; then
+          echo "elizaOS {{version}}"
+          exit 0
+        fi
+
+        exec bun "$BINDIR/../libexec/packages/agent/dist/bin.js" "$@"
+  skip:
+    # takes 4+ hours
+    - fix-patchelf
+    # pre-compliled `rg` has headers too small; there's no compiled code here to update anyway
+    - fix-machos
+  env:
+    # the fused local-inference setup in bun install needs espeak-ng, which pantry has no package for; the pantry build ships none of it
+    ELIZA_SKIP_FUSED_INFERENCE_SETUP: "1"
+    FILES:
+      - package.json
+      - pnpm-workspace.yaml
+      - .npmrc
+      - turbo.json
+      - tsconfig.json
+      - lerna.json
+      - renovate.json
+      - .env.example
+    DIRS:
+      - node_modules
+      - agent
+      - client
+      - packages
+      - scripts
+      - characters
+    # required since 0.25.19 to use the pnpm module inside the build
+    darwin:
+      PNPM_HOME: ~/Library/pnpm
+      PATH: ~/Library/pnpm:$PATH
+    linux:
+      PNPM_HOME: ~/.local/share/pnpm
+      PATH: ~/.local/share/pnpm:$PATH
 
 test:
   # we could start the server and client, test the api, but that's a lot of work

@@ -6,12 +6,19 @@ versions:
   github: ansible/ansible/tags # reads github *tags*
 
 dependencies:
-  pkgx.sh: 1
+  pkgx.sh: ">=1"
+
+runtime:
+  env:
+    # otherwise it doesn't use the path, for mysterious reasons, and checks /usr/bin preferentially.
+    ANSIBLE_PYTHON_INTERPRETER: "{{prefix}}/venv/bin/python"
 
 build:
   dependencies:
-    python.org: '>=3.7<3.12'
+    # >=3.12 as of 2.20.0; 3.15 removed dataclasses._is_type, which ansible patches
+    python.org: ">=3.12<3.15"
   script:
+    - pkgx +openssl^3
     - bkpyvenv stage {{prefix}} {{version}}
 
     - ${{prefix}}/venv/bin/pip install .
@@ -19,6 +26,13 @@ build:
     - ${{prefix}}/venv/bin/pip install paramiko
 
     - bkpyvenv seal {{prefix}} ansible ansible-config ansible-connection ansible-console ansible-doc ansible-galaxy ansible-inventory ansible-playbook ansible-pull ansible-test ansible-vault
+    - run: cp {{deps.python.org.prefix}}/lib/libpython{{deps.python.org.version.marketing}}.so* .
+      if: linux
+      working-directory: ${{prefix}}/lib
+  env:
+    OPENSSL_STATIC: 1
+    OPENSSL_DIR: "{{pkgx.prefix}}/openssl.org/v3"
+
 test:
   script:
     - ansible --version
@@ -43,8 +57,8 @@ test:
     # ensure paramiko is installed
     - ${{prefix}}/venv/bin/python -c "import paramiko"
   env:
-    VAULT_PASSWORD: '123456789'
-    SECRET_MESSAGE: 'Hello world!'
+    VAULT_PASSWORD: "123456789"
+    SECRET_MESSAGE: "Hello world!"
 
 provides:
   - bin/ansible

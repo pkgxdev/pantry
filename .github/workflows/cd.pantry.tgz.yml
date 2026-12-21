@@ -19,21 +19,29 @@ concurrency:
 jobs:
   tarball:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        x:
+          - flag: J
+            ext: tar.xz
+          - flag: z
+            ext: tgz
     steps:
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v6
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: us-east-1
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: co
       - run: find co -type f -not -name package.yml -delete -o -type l -delete
-      - run: tar -C co -czf pantry.tgz .
+      - run: tar -C co -c${{ matrix.x.flag }}f pantry.${{ matrix.x.ext }} .
       - run: aws s3 cp
-          ./pantry.tgz
-          s3://${{ secrets.AWS_S3_BUCKET }}/pantry.tgz
+          ./pantry.${{ matrix.x.ext }}
+          s3://${{ secrets.AWS_S3_BUCKET }}/pantry.${{ matrix.x.ext }}
       - run: aws cloudfront create-invalidation
           --distribution-id ${{ secrets.AWS_CF_DISTRIBUTION_ID }}
-          --paths /pantry.tgz
+          --paths /pantry.${{ matrix.x.ext }}

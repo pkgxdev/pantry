@@ -6,7 +6,7 @@ versions:
   github: rubygems/rubygems
 
 dependencies:
-  ruby-lang.org: '>=2.3'
+  ruby-lang.org: ">=2.3"
 
 runtime:
   env:
@@ -14,9 +14,7 @@ runtime:
 
 build:
   dependencies:
-    ruby-lang.org:
-      ~3.1 # testing a theory
-      # NOTE ^^ we don’t know what this comment means either!
+    ruby-lang.org: <4 # doesn't look like this works yet.
   script:
     - ruby setup.rb
       --prefix={{prefix}}
@@ -55,7 +53,7 @@ build:
       if: <3.5.7
       working-directory: ${{prefix}}
     - run: patch -p1 --no-backup-if-mismatch < "$SRCROOT"/props/fit-n-finish2-post357.patch
-      if: '>=3.5.7'
+      if: ">=3.5.7"
       working-directory: ${{prefix}}
 
     # makes ruby’s default system dir be fixed in /usr/local/lib/ruby
@@ -68,15 +66,15 @@ build:
     # removes redudnant `gem` directory that looks gross in our directory formatting
     - run: sed -i -e 's/Gem.state_home, "gem",/Gem.state_home,/' defaults.rb
       working-directory: ${{prefix}}/lib/rubygems
-      if: '>=3.4'
+      if: ">=3.4"
 
     # ensure `gem` tries to install to ~/.gem if /usr/local is not writable
     - run: patch -p1 --no-backup-if-mismatch < "$SRCROOT"/props/user-install-pre3.5.patch
       working-directory: ${{prefix}}
-      if: '<3.5'
+      if: "<3.5"
     - run: patch -p1 --no-backup-if-mismatch < "$SRCROOT"/props/user-install-post3.5.patch
       working-directory: ${{prefix}}
-      if: '>=3.5'
+      if: ">=3.5"
 
     # fixes bug where gem won’t create the full directory path when installing
     # which typically isn’t a problem since the directory already exists in a standard
@@ -105,13 +103,23 @@ build:
         #!/bin/sh
         d="$(cd "$(dirname "$0")"/.. && pwd)"
         export RUBYLIB="$d/lib"
+        user_gem_dir="$(ruby -e 'require "rubygems"; print Gem.user_dir')"
+        ruby_gem_dir="$(ruby -e 'require "rbconfig"; print File.join(RbConfig::CONFIG["rubylibprefix"], "gems", RbConfig::CONFIG["ruby_version"])')"
         if [ -z "$GEM_PATH" ]; then
-          export GEM_PATH="$d"
+          export GEM_PATH="$d:$user_gem_dir:$ruby_gem_dir"
         else
-          export GEM_PATH="$d:$GEM_PATH"
+          export GEM_PATH="$d:$user_gem_dir:$ruby_gem_dir:$GEM_PATH"
         fi
         exec ruby "$0" "$@"
       working-directory: ${{prefix}}
+
+    # missing include?
+    - run: sed -i -f $PROP installer.rb
+      working-directory: ${{prefix}}/lib/rubygems
+      if: ">=4.0.2"
+      prop: |
+        1i\
+        require 'etc'\
 
     # no longer needed
     - rm -rf {{prefix}}/gems
@@ -133,6 +141,29 @@ test:
     # for debug
     - gem env
 
+    # Verify RUBY EXECUTABLE points to the pkgx ruby installation
+    - run: |
+        ruby_prefix="{{deps.ruby-lang.org.prefix}}"
+        gem env | grep "RUBY EXECUTABLE" | grep -q "$ruby_prefix/bin/ruby" \
+          || { echo "RUBY EXECUTABLE not pointing to pkgx ruby"; gem env; exit 1; }
+        echo "gem env OK"
+
+    # Verify GEM PATHS includes all expected locations
+    - run: |
+        ruby_prefix="{{deps.ruby-lang.org.prefix}}"
+        ruby_version="$(ruby -e 'puts RbConfig::CONFIG["ruby_version"]')"
+        gem_paths="$(gem env | grep -A 100 'GEM PATHS')"
+        check_path() {
+          echo "$gem_paths" | grep -q "$1" \
+            || { echo "GEM PATHS missing: $1"; gem env; exit 1; }
+        }
+        rubygems_prefix="$(gem env | grep 'RUBYGEMS PREFIX' | awk '{print $NF}')"
+        check_path "/usr/local/lib/ruby/gems/$ruby_version"
+        check_path "$rubygems_prefix"
+        check_path "$HOME/.gem/ruby/$ruby_version"
+        check_path "$ruby_prefix/lib/ruby/gems/$ruby_version"
+        echo "GEM PATHS OK"
+
     - |
       gem install awesome_print --verbose
       ruby -e 'require "rubygems"' -e 'require "awesome_print"' -e'ap $LOAD_PATH'
@@ -149,12 +180,16 @@ test:
       fi
 
     # test for https://github.com/pkgxdev/pantry/issues/4010
-    - run: |
-        mv $FIXTURE Gemfile
-        GEM_HOME=$HOME/.bundler bundle install --path vendor/bundle
+    - run: mv $FIXTURE Gemfile
       fixture: |
         source 'https://rubygems.org'
         gem 'warbler', platforms: :jruby
+    - run: GEM_HOME=$HOME/.bundler bundle install --path vendor/bundle
+      if: <4
+    - run:
+        - GEM_HOME=$HOME/.bundler bundle config set path 'vendor/bundle'
+        - GEM_HOME=$HOME/.bundler bundle install
+      if: ">=4"
 
     # verifies that our bundler can be used as a gem
     - run: rm -rf {{deps.ruby-lang.org.prefix}}/lib/ruby/gems/*/bundler*

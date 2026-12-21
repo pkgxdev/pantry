@@ -1,5 +1,5 @@
 distributable:
-  url: https://github.com/surrealdb/surrealdb/archive/refs/tags/v{{version}}.tar.gz
+  url: https://github.com/surrealdb/surrealdb/archive/refs/tags/{{version.tag}}.tar.gz
   strip-components: 1
 
 provides:
@@ -13,13 +13,28 @@ dependencies:
 
 build:
   dependencies:
-    rust-lang.org: '>=1.60'
-    rust-lang.org/cargo: '*'
-    freedesktop.org/pkg-config: ^0.29
-    gnu.org/patch: '*' # rquickjs-sys:build.rs:L132
-  script: cargo install --path . --locked --root {{prefix}}
+    # 1.96+ LLVM emits vpdpwssd.512 for diskann-vector on baseline x86-64
+    rust-lang.org: "~1.95"
+    rust-lang.org/cargo: "*"
+    gnu.org/patch: "*" # rquickjs-sys:build.rs:L132
+  script:
+    # async state machines can exceed the default recursion limit (128)
+    - run: sed -i -f $PROP lib.rs
+      if: ^3.0.3
+      prop: |
+        1i #![recursion_limit = "256"]
+      working-directory: surrealdb/server/src
+    # rustc 1.96+ / newer llvm: LoopVectorizer lowers i16 dots to
+    # llvm.x86.avx512.vpdpwssd.512 (signature mismatch / cannot select)
+    - run: cat $PROP >>config.toml
+      prop: |
+        [profile.release.package.diskann-vector]
+        opt-level = 1
+      working-directory: .cargo
+      if: linux/x86-64
+    - cargo install --path . --locked --root {{prefix}}
   env:
-    SURREAL_BUILD_METADATA: 'pkgx'
+    SURREAL_BUILD_METADATA: "pkgx"
     RUSTFLAGS:
       # required as of v1.4.0
       - --cfg surrealdb_unstable
@@ -27,6 +42,10 @@ build:
       RUSTFLAGS:
         # Needed to build `generic-array` for some odd reason
         - -C linker=cc
+    linux/aarch64:
+      # fat LTO + codegen-units=1 gets rustc SIGKILLed (OOM) on the aarch64 builder; see vector.dev
+      CARGO_PROFILE_RELEASE_LTO: thin
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
 
 # FIXME: a better test needs to spin up the db server...
 test: surreal version

@@ -1,5 +1,5 @@
 distributable:
-  url: https://github.com/protocolbuffers/protobuf/archive/refs/tags/v{{version.raw}}.tar.gz
+  url: https://github.com/protocolbuffers/protobuf/archive/refs/tags/{{version.tag}}.tar.gz
   strip-components: 1
 
 versions:
@@ -11,19 +11,38 @@ aliases: [protobuf]
 
 dependencies:
   zlib.net: ^1
-  abseil.io: ^20240116 # FIXME: how? it links to e.g. libabsl_bad_any_cast_impl.so.2308.0.0
+  abseil.io: "*" # match build version. lame, i know. but the bins get wrappers to automate.
+  pkgx.sh: ">=1" # for the shims
+  linux:
+    gnu.org/binutils: "*" # readelf
+    gnu.org/sed: "*"
 
 build:
   dependencies:
     cmake.org: ^3
+    # Track grpc's Abseil LTS (20260526 as of grpc 1.85), not upstream protobuf's
+    # bazel pin; re2/protobuf/grpc must share one line. Older bottles were
+    # published against 20250127 and 20250512; new builds use this line.
+    abseil.io: ^20260526
   working-directory: build
-  script: |
-    cmake .. $ARGS
-    make --jobs {{ hw.concurrency }} install
+  script:
+    # cmake really doesn't like this with new xcode
+    - run: sed -i '/libprotobuf PRIVATE atomic/s/^/#/' protobuf-configure-target.cmake
+      working-directory: ../cmake
+      if: darwin
+    - cmake .. $ARGS
+    - make --jobs {{ hw.concurrency }} install
+    # wrapper script resolves the correct abseil.io version at runtime
+    - install -d {{prefix}}/libexec
+    - run:
+        - for BIN in *; do
+        - mv $BIN ../libexec/$BIN
+        - install -m755 $SRCROOT/props/protoc.{{hw.platform}} $BIN
+        - done
+      working-directory: ${{prefix}}/bin
   env:
     linux:
-      # likely needs bumping to an unreleased abseil.io version
-      # ld.lld: error: undefined reference due to --no-allow-shlib-undefined: absl::lts_20240116::log_internal::LogMessage& absl::lts_20240116::log_internal::LogMessage::operator<<<int, 0>(int const&)
+      # ld.lld: error: undefined reference due to --no-allow-shlib-undefined
       LDFLAGS: $LDFLAGS -Wl,--allow-shlib-undefined
     ARGS:
       - -Dprotobuf_BUILD_LIBPROTOC=ON
@@ -34,20 +53,24 @@ build:
       - -DCMAKE_BUILD_TYPE=Release
       - -Dprotobuf_ABSL_PROVIDER=package
       - -DCMAKE_PREFIX_PATH={{deps.abseil.io.prefix}}
+      # as of 32
+      - -Dprotobuf_FORCE_FETCH_DEPENDENCIES=OFF
+      - -Dprotobuf_LOCAL_DEPENDENCIES_ONLY=ON
 
 provides:
   - bin/protoc
 
 test:
-  script: |
-    mv $FIXTURE test.proto
-    protoc test.proto --cpp_out=.
-  fixture: |
-    syntax = "proto3";
-    package test;
-    message TestCase {
-      string name = 4;
-    }
-    message Test {
-      repeated TestCase case = 1;
-    }
+  - run: cp $FIXTURE test.proto
+    fixture:
+      extname: proto
+      content: |
+        syntax = "proto3";
+        package test;
+        message TestCase {
+          string name = 4;
+        }
+        message Test {
+          repeated TestCase case = 1;
+        }
+  - protoc test.proto --cpp_out=.

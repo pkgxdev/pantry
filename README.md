@@ -4,6 +4,17 @@ pkgx metadata and build instructions.
 
 # Contributing
 
+> [!IMPORTANT]
+> **What we package.** pantry is a supply chain: every recipe runs on our
+> users’ machines, so we are cautious about brand-new, single-maintainer
+> projects that have little adoption yet. Agent-assisted contributions are
+> welcome and held to the same standard as any other, and the more code that is
+> produced, the more of it has to be reviewed. When we weigh a new package we
+> look at the project’s age, its release history, how many people maintain it
+> and how many people use it. If yours is young, a [mash] script is an easy way
+> to distribute it in the meantime, and you are welcome to open a PR once it has
+> users and contributors.
+
 You need [`pkgx`]. We recommend using [`dev`] to get [`brewkit`] which we use
 to build packages:
 
@@ -16,7 +27,7 @@ $ dev  # https://docs.pkgx.sh/dev
 # ^^ adds brewkit (ie. the `bk` command) to your devenv
 # ^^ IMPORTANT! Otherwise the `bk` command will not be found
 # ^^ Alternatively, you can use pkgx and prefix your commands with the ENV
-# ^^ PKGX_PANTRY_PATH=$(pwd) pkgx bk [command]
+# ^^ PKGX_PANTRY_PATH=$(pwd) pkgx bk [command] (PKGX_PANTRY_DIR for pkgx^2)
 
 $ bk init
 # ^^ creates a “wip” package.yml
@@ -104,8 +115,8 @@ first.
 Note that while in the pantry `dev` environment you can use your new package
 if you built it. However this will not work outside the pantry `dev` unless
 you either:
-
-1. You set `PKGX_PANTRY_PATH`
+ 
+1. You set `PKGX_PANTRY_PATH` (`PKGX_PANTRY_DIR` for pkgx^2)
 2. Get your PR merged!
 
 # Working on Other People’s Pull Requests
@@ -132,3 +143,4 @@ $ bk edit
 [`pkgm i bk`]: https://github.com/pkgxdev/pkgm
 [`dev`]: https://github.com/pkgxdev/dev
 [`pkgx`]: https://github.com/pkgxdev/pkgx
+[mash]: https://github.com/pkgxdev/mash

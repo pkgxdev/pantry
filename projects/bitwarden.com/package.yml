@@ -11,10 +11,14 @@ dependencies:
 build:
   dependencies:
     npmjs.com: '*'
+    darwin:
+      github.com/fastfloat/fast_float: ^8 # needed to work with Xcode >=16.2
     linux:
       python.org: ^3 # needed to build some native modules
   script:
     - npm i husky
+    - run: npm i semver
+      if: '>=2025.5.0'
     - git init
     - npm i $ARGS .
     - run: ln -s ../libexec/bin/bw bw
@@ -24,13 +28,12 @@ build:
       CC: clang
       CXX: clang++
       LD: clang
+      CXXFLAGS: -std=c++20
     ARGS:
-      - -ddd
+      - --ddd
       - --global
-      - --build-from-source
       - --prefix={{prefix}}/libexec
       - --install-links
-      - --unsafe-perm
 
 provides:
   - bin/bw
