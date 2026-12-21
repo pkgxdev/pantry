@@ -8,6 +8,12 @@
 - Prompt or task statement:
 - Scope of AI-assisted changes:
 
+## Project Adoption (new packages)
+
+- Project age and release history:
+- Maintainers and contributors:
+- Evidence of use (stars, dependents, downloads, distro packages):
+
 ## Risk Assessment
 
 - Risk level: low / medium / high

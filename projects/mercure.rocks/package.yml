@@ -14,6 +14,10 @@ build:
     goreleaser.com: '>=2.4.2'
     git-scm.org: '*'
   script:
+    # 1.1.8 added a hook that cats $GOROOT/LICENSE, which our go bottle lacks
+    - run: cp $PROP third-party-licenses.sh
+      prop: |
+        #!/bin/sh
     - goreleaser build --clean --single-target --skip=validate
     - mkdir -p "{{ prefix }}"/bin
     - mv dist/caddy_{{hw.platform}}_$ARCH/mercure "{{ prefix }}"/bin

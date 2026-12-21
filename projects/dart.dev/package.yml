@@ -3,6 +3,16 @@ distributable:
   strip-components: 1
 versions:
   github: dart-lang/sdk/tags
+
+# 3.14 bootstrap SDK needs glibc 2.34, newer than the linux/aarch64 build image (#15036, #15110, #15239, #15307)
+platforms:
+  - darwin
+  - linux/x86-64
+
+dependencies:
+  # 3.13 has no built-in roots and reads SSL_CERT_FILE only via our patch below
+  curl.se/ca-certs: '*'
+
 build:
   dependencies:
     ninja-build.org: '*'
@@ -11,6 +21,7 @@ build:
     python.org: '>=3<3.14'
     tukaani.org/xz: '*'
     git-scm.org: '*'
+    curl.se/ca-certs: '*'
   script:
     - run: git clone https://chromium.googlesource.com/chromium/tools/depot_tools.git
       working-directory: $SRCROOT/resources
@@ -21,6 +32,35 @@ build:
     # removed in 3.5.0
     - run: ARGS="--no-goma $ARGS"
       if: <3.5.0
+    # 3.13 dropped the compiled-in root certs and the VM never reads
+    # SSL_CERT_FILE/SSL_CERT_DIR, so a box without a system store (where
+    # curl.se/ca-certs is the only trust source) cannot reach pub.dev.
+    # Honor them after the --root-certs-* flags and ahead of the system
+    # locations, like OpenSSL-based tools do.
+    - run:
+        - if test "{{hw.platform}}" = "linux"; then
+        - sed -i -f $PROP security_context_linux.cc
+        - grep -q 'getenv("SSL_CERT_FILE")' security_context_linux.cc
+        - grep -q 'include <stdlib.h>' security_context_linux.cc
+        - fi
+      if: '>=3.13'
+      working-directory: sdk/runtime/bin
+      prop: |
+        /#include <openssl\/x509.h>/a\\
+        #include <stdlib.h>
+        /^  if (bypass_trusting_system_roots()) {/i\\
+          const char* env_cert_file = getenv("SSL_CERT_FILE");\\
+          if (env_cert_file != nullptr && File::Exists(nullptr, env_cert_file)) {\\
+            LoadRootCertFile(env_cert_file);\\
+            return;\\
+          }\\
+          const char* env_cert_dir = getenv("SSL_CERT_DIR");\\
+          if (env_cert_dir != nullptr &&\\
+              Directory::Exists(nullptr, env_cert_dir) == Directory::EXISTS) {\\
+            LoadRootCertCache(env_cert_dir);\\
+            return;\\
+          }\\
+        
     - run: ./tools/build.py $ARGS create_sdk
       working-directory: sdk
     - mkdir -p {{prefix}}/libexec
