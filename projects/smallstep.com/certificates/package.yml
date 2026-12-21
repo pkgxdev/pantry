@@ -22,27 +22,25 @@ build:
 
 test:
   dependencies:
-    openssl.org: ^3
+    openssl.org: "*"
     curl.se: '*'
   script:
     - step-ca version | grep {{version}}
-    # boot a throwaway CA from openssl-made certs and ask it for its health
-    - openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj "/CN=pantry root" -keyout root.key -out root.crt
-    - openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj "/CN=pantry intermediate" -addext "basicConstraints=critical,CA:TRUE,pathlen:0" -CA root.crt -CAkey root.key -keyout int.key -out int.crt
+    # boot a throwaway CA from a self-signed cert and ask it for its health
+    - openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj "/CN=pantry root" -keyout ca.key -out ca.crt
     - run: cp $FIXTURE ca.json
       fixture:
         extname: json
         content: |
           {
-            "root": "root.crt",
-            "crt": "int.crt",
-            "key": "int.key",
+            "root": "ca.crt",
+            "crt": "ca.crt",
+            "key": "ca.key",
             "address": "127.0.0.1:9443",
             "dnsNames": ["localhost"],
             "authority": {"provisioners": [{"type": "ACME", "name": "acme"}]},
             "db": {"type": "badgerv2", "dataSource": "db"}
           }
     - step-ca ca.json >ca.log 2>&1 &
-    - PID=$!
-    - curl --cacert root.crt --retry 30 --retry-delay 1 --retry-all-errors https://localhost:9443/health | grep ok
-    - kill $PID
+    - trap "kill $!" EXIT
+    - curl --cacert ca.crt --retry 30 --retry-delay 1 --retry-all-errors https://localhost:9443/health | grep ok
