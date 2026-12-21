@@ -17,4 +17,9 @@ build:
     flit.pypa.io: '*'
   script: python -m pip install --prefix={{prefix}} .
 
-test: python -c 'import pyparsing; print(pyparsing.__version__)' | grep {{version}}
+test:
+  - run: python -c "import pyparsing; print(pyparsing.__version__)" | grep {{version}}
+    if: "<3.3.4 || >=3.3.5"
+  # 3.3.4 was tagged without bumping __version__
+  - run: python -c "import pyparsing; print(pyparsing.__version__)" | grep 3.3.3
+    if: ">=3.3.4<3.3.5"

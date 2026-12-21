@@ -5,11 +5,19 @@ distributable:
 versions:
   github: duckdb/duckdb/releases/tags
 
+dependencies:
+  linux:
+    gnu.org/gcc/libstdcxx: 14
+
 build:
   dependencies:
     cmake.org: ^3
     git-scm.org: '*'
     python.org: ^3
+    linux:
+      # 2.0 does not compile with the images' system gcc 8 (reference_wrapper<T>
+      # -> reference_wrapper<const T> keys in unordered_map::operator[])
+      gnu.org/gcc: 14
   working-directory: build
   script:
     # duckdb uses git to get its version
@@ -24,6 +32,8 @@ build:
     - mkdir -p "{{prefix}}"/bin
     - mv duckdb "{{prefix}}"/bin
   env:
+    # 2.0.1+ no longer reads the version from git describe, so pin it explicitly
+    OVERRIDE_GIT_DESCRIBE: v{{version}}
     ARGS:
       - -DCMAKE_INSTALL_PREFIX="{{prefix}}"
       - -DCMAKE_BUILD_TYPE=Release

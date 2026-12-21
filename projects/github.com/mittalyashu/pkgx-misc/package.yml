@@ -1,0 +1,38 @@
+distributable:
+  url: https://github.com/mittalyashu/pkgx-misc/archive/refs/tags/{{version.tag}}.tar.gz
+  strip-components: 1
+
+display-name: pkgx-misc
+
+versions:
+  github: mittalyashu/pkgx-misc
+
+# `upgrade` shells out to `pkgx +foo@version` to fetch the new versions
+companions:
+  pkgx.sh: ^2
+
+build:
+  dependencies:
+    bun.sh: ^1.2
+  script:
+    # the bundle embeds package.json, so `--version` is stamped already
+    - mkdir -p {{prefix}}/bin
+    - bun build src/index.ts --compile --outfile {{prefix}}/bin/pkgx-misc
+    - run: ln -s pkgx-misc misc
+      working-directory: ${{prefix}}/bin
+  # bun appends the bundle to the end of the executable; rewriting load commands corrupts it
+  skip:
+    - fix-machos
+    - fix-patchelf
+
+provides:
+  - bin/pkgx-misc
+  - bin/misc
+# ^^ `misc` so it can be invoked as `pkgx misc outdated`
+
+test:
+  - test "$(pkgx-misc --version)" = "{{version}}"
+  - test "$(misc --version)" = "{{version}}"
+  - misc --help | grep outdated
+  # an empty cellar: lists nothing, talks to no network, exits 0
+  - PKGX_DIR="$(mktemp -d)" misc outdated

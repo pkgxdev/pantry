@@ -28,6 +28,10 @@ build:
       # lld won't resolve the executable's symbols from a transitive dep, so
       # link libtinfow directly. (darwin's ncurses isn't split this way.)
       LIBS: -lncursesw -ltinfow
+    darwin:
+      # 0.97 uses addwstr; ncurses.h only declares the wide API when this is set
+      # (glibc gets it from _GNU_SOURCE)
+      CPPFLAGS: -DNCURSES_WIDECHAR=1
     ARGS:
       - --prefix={{prefix}}
       - --without-gtk # skip the GTK+ GUI; keep curses `mtr` + `mtr-packet`

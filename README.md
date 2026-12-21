@@ -4,6 +4,17 @@ pkgx metadata and build instructions.
 
 # Contributing
 
+> [!IMPORTANT]
+> **What we package.** pantry is a supply chain: every recipe runs on our
+> users’ machines, so we are cautious about brand-new, single-maintainer
+> projects that have little adoption yet. Agent-assisted contributions are
+> welcome and held to the same standard as any other, and the more code that is
+> produced, the more of it has to be reviewed. When we weigh a new package we
+> look at the project’s age, its release history, how many people maintain it
+> and how many people use it. If yours is young, a [mash] script is an easy way
+> to distribute it in the meantime, and you are welcome to open a PR once it has
+> users and contributors.
+
 You need [`pkgx`]. We recommend using [`dev`] to get [`brewkit`] which we use
 to build packages:
 
@@ -132,3 +143,4 @@ $ bk edit
 [`pkgm i bk`]: https://github.com/pkgxdev/pkgm
 [`dev`]: https://github.com/pkgxdev/dev
 [`pkgx`]: https://github.com/pkgxdev/pkgx
+[mash]: https://github.com/pkgxdev/mash

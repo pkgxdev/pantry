@@ -1,0 +1,74 @@
+distributable:
+  url: https://mkvtoolnix.download/sources/mkvtoolnix-{{version.marketing}}.tar.xz
+  strip-components: 1
+
+versions:
+  url: https://mkvtoolnix.download/sources/
+  match: /(?<=mkvtoolnix-)\d+\.\d+(?=\.tar\.xz)/
+
+dependencies:
+  qt.io/qtbase: ^6 # QtCore, even without the GUI
+  # boost's soname carries its full version, so bump this with a rebuild
+  boost.org: ~1.93
+  xiph.org/ogg: '*'
+  xiph.org/vorbis: '*'
+  xiph.org/flac: '*'
+  zlib.net: '*'
+  gnu.org/gmp: ^6 # boost multiprecision's backend
+  linux:
+    gnu.org/gcc/libstdcxx: 14
+
+build:
+  dependencies:
+    ruby-lang.org: '*'
+    # man pages
+    gnome.org/libxslt: '*'
+    # xsltproc needs libxml2.so.16, but libxslt's '*' accepts an older one
+    gnome.org/libxml2: '>=2.15'
+    docbook.org: '*'
+    docbook.org/xsl: '*'
+    freedesktop.org/pkg-config: '*'
+    linux:
+      gnu.org/gcc: 14
+  script:
+    # libebml, libmatroska, fmt, nlohmann-json, pugixml and utf8-cpp fall back to
+    # the copies bundled in the tarball
+    - ./configure $ARGS
+    - rake --jobs {{ hw.concurrency }}
+    - rake install
+  env:
+    # xsltproc runs with --nonet, so the DTD has to resolve locally
+    XML_CATALOG_FILES: '{{deps.docbook.org.prefix}}/docbook/xml/4.5/catalog.xml'
+    ARGS:
+      - --prefix="{{prefix}}"
+      - --disable-gui
+      - --without-gettext
+      - --disable-update-check
+      - --disable-debug
+      - --with-docbook-xsl-root={{deps.docbook.org/xsl.prefix}}/libexec/docbook-xsl
+      - --with-qmake6={{deps.qt.io/qtbase.prefix}}/bin/qmake6
+      # without the prefix, configure never learns boost's libdir
+      - --with-boost={{deps.boost.org.prefix}}
+
+provides:
+  - bin/mkvextract
+  - bin/mkvinfo
+  - bin/mkvmerge
+  - bin/mkvpropedit
+
+test:
+  script:
+    - mkvmerge --version | grep {{version.marketing}}
+    # srt in, mkv out: no media encoder needed
+    - run: mkvmerge --output out.mkv $FIXTURE
+      fixture:
+        extname: srt
+        content: |
+          1
+          00:00:00,000 --> 00:00:01,000
+          hello pantry
+    - mkvmerge --identify out.mkv | grep -F "subtitles (SubRip/SRT)"
+    - mkvpropedit out.mkv --edit info --set title=pantry
+    - 'mkvinfo out.mkv | grep -F "Title: pantry"'
+    - mkvextract out.mkv tracks 0:roundtrip.srt
+    - grep -F "hello pantry" roundtrip.srt
