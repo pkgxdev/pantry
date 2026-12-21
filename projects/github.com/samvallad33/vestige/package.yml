@@ -18,7 +18,11 @@ build:
     rust-lang.org/cargo: '*'
     cmake.org: '*'
   script:
-    - cargo build --release --locked -p vestige-mcp -p vestige-hook -p vestige-upgrade
+    - run: cargo build --release --locked -p vestige-mcp -p vestige-hook -p vestige-upgrade
+      if: <7.2.2
+    # 7.2.2 folded vestige-upgrade into vestige-mcp as a bin behind this feature
+    - run: cargo build --release --locked -p vestige-mcp -p vestige-hook --features vestige-mcp/migrate-to-strata
+      if: '>=7.2.2'
     - mkdir -p {{prefix}}/bin
     - cp target/release/vestige-mcp target/release/vestige target/release/vestige-hook target/release/vestige-restore target/release/vestige-upgrade {{prefix}}/bin/
 
