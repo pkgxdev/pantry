@@ -24,8 +24,8 @@ build:
     - mv aclocal.m4 acinclude.m4
     - sed -i.bak "/m4_include(\[libtool.m4\])/d" acinclude.m4
     - rm libtool.m4
-    # upstream leaves @LIBS@ off the link line, so the .so would not record libssl/libz
-    - sed -i.bak "s/@LDFLAGS@/@LDFLAGS@ @LIBS@/" Makefile.in
+    # upstream leaves @LIBS@ off the link line; it must follow the objects for GNU ld
+    - sed -i.bak "s/(LOBJ) -rpath/(LOBJ) @LIBS@ -rpath/" Makefile.in
     - autoreconf --force --install
     - ./configure $ARGS
     - make # not parallel-safe: the .o and .lo rules race on the same outputs
