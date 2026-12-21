@@ -1,5 +1,5 @@
 distributable:
-  url: https://github.com/Xpra-org/xpra/archive/refs/tags/v{{version}}.tar.gz
+  url: https://github.com/Xpra-org/xpra/archive/refs/tags/{{version.tag}}.tar.gz
   strip-components: 1
 
 versions:
@@ -11,15 +11,10 @@ platforms:
 
 runtime:
   env:
-    GI_TYPELIB_PATH_GOBJECT_INTROSPECTION: '{{deps.gnome.org/gobject-introspection.prefix}}/lib/girepository-1.0'
-    GI_TYPELIB_PATH_GTK3: '{{deps.gtk.org/gtk3.prefix}}/lib/girepository-1.0'
-    GI_TYPELIB_PATH_PANGO: '{{deps.gnome.org/pango.prefix}}/lib/girepository-1.0'
-    GI_TYPELIB_PATH_HARFBUZZ: '{{deps.harfbuzz.org.prefix}}/lib/girepository-1.0'
-    GI_TYPELIB_PATH_GDK_PIXBUF: '{{deps.gnome.org/gdk-pixbuf.prefix}}/lib/girepository-1.0'
-    GI_TYPELIB_PATH_ATK: '{{deps.gnome.org/atk.prefix}}/lib/girepository-1.0'
-    GI_TYPELIB_PATH: $GI_TYPELIB_PATH_GOBJECT_INTROSPECTION:$GI_TYPELIB_PATH_GTK3:$GI_TYPELIB_PATH_PANGO:$GI_TYPELIB_PATH_HARFBUZZ:$GI_TYPELIB_PATH_GDK_PIXBUF:$GI_TYPELIB_PATH_ATK:$GI_TYPELIB_PATH
+    GI_TYPELIB_PATH: '{{deps.gnome.org/gobject-introspection.prefix}}/lib/girepository-1.0:{{deps.gnome.org/glib.prefix}}/lib/girepository-1.0:{{deps.gtk.org/gtk3.prefix}}/lib/girepository-1.0:{{deps.gnome.org/pango.prefix}}/lib/girepository-1.0:{{deps.harfbuzz.org.prefix}}/lib/girepository-1.0:{{deps.gnome.org/gdk-pixbuf.prefix}}/lib/girepository-1.0:{{deps.gnome.org/atk.prefix}}/lib/girepository-1.0'
 
 dependencies:
+  pkgx.sh: ">=1"
   python.org: '~3.11'
   cython.org: '*'
   tukaani.org/xz: '*'
@@ -41,8 +36,10 @@ dependencies:
   x.org/xtst: '*'
   x.org/libxres: '*'
   x.org/xfixes: '*'
+  x.org/xcursor: '*' # since 6.4
 
   videolan.org/x264: '*'
+  ffmpeg.org: '*'
   webmproject.org/libvpx: '*'
   github.com/AOMediaCodec/libavif: '*'
 
@@ -57,11 +54,17 @@ dependencies:
   gnome.org/pango: '*'
 
 build:
-  - bkpyvenv stage {{prefix}} {{version}}
-  - ${{prefix}}/venv/bin/pip install .
-  - bkpyvenv seal {{prefix}} xpra
+  script:
+    - bkpyvenv stage {{prefix}} {{version}}
+    - ${{prefix}}/venv/bin/pip install cython
+    # xpra's install converts docs/ via pandoc (a heavy Haskell dep) when
+    # docs_ENABLED — bottles don't ship docs, so force it off (equivalent to
+    # upstream --without-docs, which is awkward to thread through pip).
+    - sed -i 's/^docs_ENABLED.*= DEFAULT/docs_ENABLED = False/' setup.py
+    - ${{prefix}}/venv/bin/pip install . --no-build-isolation
+    - bkpyvenv seal {{prefix}} xpra
 
 provides:
   - bin/xpra
 
-test: xpra --version | grep -q "{{version}}"
+test: xpra --version | grep -q "{{version.raw}}"

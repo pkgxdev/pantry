@@ -13,16 +13,22 @@ dependencies:
 
 build:
   dependencies:
-    gnu.org/make: ^4
-    gnu.org/gcc: ^14
-    crystal-lang.org: ~1.13
-    crystal-lang.org/shards: ~0.18
+    crystal-lang.org: ~1.21 # since 2.9.2
+    crystal-lang.org/shards: "*"
     lz4.org: ^1
-    gnu.org/help2man: '*'
+    gnu.org/help2man: "*"
+    perl.org: =5.44.0
+    etcd.io: "*"
   script:
     # else fix-machos.rb fails
     - run: sed -i 's/--link-flags=-pie/--link-flags=-Wl,-pie,-headerpad_max_install_names/' Makefile
       if: darwin
+    # why is this a good idea? don't add users
+    - run: sed -i -f $PROP Makefile
+      prop: |
+        /useradd/s/^/#/g
+        s/-o lavinmq -g lavinmq//g
+      if: ">=2.3.0"
     - make -j {{hw.concurrency}} install $ARGS
   env:
     ARGS:
@@ -30,7 +36,10 @@ build:
       - SYSCONFDIR="{{prefix}}/etc"
       - SHAREDSTATEDIR="{{prefix}}/var"
       - UNITDIR="{{prefix}}/etc"
-    CRYSTAL_PATH: './lib:$CRYSTAL_PATH'
+      - DOCS=
+      - CRYSTAL_FLAGS=-Dbake_static
+      - SYSUSERSDIR="{{prefix}}/shared/sysusers.d"
+    CRYSTAL_PATH: "./lib:$CRYSTAL_PATH"
 
 provides:
   - bin/lavinmq

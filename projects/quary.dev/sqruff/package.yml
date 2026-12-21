@@ -5,11 +5,17 @@ distributable:
 versions:
   github: quarylabs/sqruff
 
+dependencies:
+  linux:
+    jemalloc.net: 5
+
 build:
   dependencies:
     rust-lang.org/rustup: '*'
     linux:
       llvm.org: '*' # else toolchain failures in build.rs
+      github.com/mikefarah/yq: '>=4' # safe-delete jemallocator dep
+      ast-grep.github.io: '*' # structural rust rewrite of the allocator
   working-directory: crates/cli
   script:
     # requires nightly features
@@ -19,24 +25,35 @@ build:
         - ln -sf $HOME/.rustup/toolchains/*/bin/* .
       working-directory: $HOME/.cargo/bin
 
-    # jemalloc breaks linux build
+    # jemalloc breaks linux build: drop the dep and swap the global allocator
+    # to std's System (a structural rewrite — attributes stay attached; no-op
+    # on modern versions, which use mimalloc)
     - run:
-        - sed -i '/jemallocator/{N;N;d;}' cli/Cargo.toml lib/Cargo.toml
-        - sed -i 's/any(target_arch = "x86_64", target_arch = "aarch64", target_arch = "powerpc64")/any(target_arch = "powerpc64")/' cli/src/main.rs
+        # per-file: multi-file `yq -i` concatenates toml docs into the first
+        - yq -i 'del(.target[].dependencies.jemallocator)' cli/Cargo.toml
+        - yq -i 'del(.target[].dependencies.jemallocator)' lib/Cargo.toml
+        # guard: ast-grep exits 1 on no-match, and only old (<0.19) layouts
+        # have the jemalloc allocator; modern versions use mimalloc
+        - if grep -q 'jemallocator::Jemalloc' cli/src/main.rs; then
+        - >-
+          ast-grep run -l rust
+          -p 'static ALLOC: jemallocator::Jemalloc = jemallocator::Jemalloc;'
+          -r 'static ALLOC: std::alloc::System = std::alloc::System;'
+          -U cli/src/main.rs
+        - fi
       working-directory: ..
       if: linux
 
     # -Ctarget-cpu is breaking darwin/x86-64
     - run: if test -f config.toml; then sed -i '/-Ctarget-cpu=native/d' config.toml; fi
       working-directory: ../../.cargo
-      # if: darwin/x86-64
+      if: darwin/x86-64
 
     - cargo install --locked --path . --root {{prefix}}
   env:
     PATH: $HOME/.cargo/bin:$PATH
 
 provides:
-  - bin/bench
   - bin/sqruff
 
 test:

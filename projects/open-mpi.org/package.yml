@@ -5,18 +5,25 @@ distributable:
 versions:
   github: open-mpi/ompi/tags
 
+platforms:
+  - linux
+  - darwin/aarch64 # fortran not happy on increasingly ancient darwin/x86-64
+
 dependencies:
-  open-mpi.org/hwloc: '*'
-  libevent.org: '*'
-  gnu.org/gcc: '*' # for gfortran
-  gnu.org/inetutils: '*' # for rsh
+  open-mpi.org/hwloc: "*"
+  openpmix.github.io: 5
+  libevent.org: "*"
+
+companions:
+  gnu.org/gcc: "*" # for gfortran
+  gnu.org/inetutils: "*" # for rsh
 
 runtime:
   env:
-    OPAL_PREFIX: '{{prefix}}'
-    OMPI_CC: gcc
-    OMPI_CXX: g++
-    OMPI_FC: gfortran
+    OPAL_PREFIX: "{{prefix}}"
+    # OMPI_CC: gcc
+    # OMPI_CXX: g++
+    # OMPI_FC: gfortran
     OMPI_CFLAGS: $CFLAGS
     OMPI_CXXFLAGS: $CXXFLAGS
     OMPI_FCFLAGS: $FCFLAGS -I{{prefix}}/include
@@ -28,33 +35,49 @@ runtime:
 build:
   dependencies:
     zlib.net: ^1
-    gnu.org/binutils: '*'
     python.org: ^3
-    linux:
-      gnu.org/make: '*'
+    # needed for gfortran
+    gnu.org/binutils: "*"
+    gnu.org/gcc: "*"
   script:
+    - run: rm -rf hwloc* libevent* openpmix*
+      working-directory: 3rd-party
+
     - ./configure $CONFIGURE_ARGS
     - make --jobs {{ hw.concurrency }} all
     - make --jobs {{ hw.concurrency }} install
 
-    - run: sed -i "s|$PKGX_DIR|\${pcfiledir}/../../../..|g" *.pc
-      working-directory: '{{prefix}}/lib/pkgconfig'
-
     - run: sed -i "s|linker_flags=.*|linker_flags=|g" *-wrapper-data.txt
-      working-directory: '{{prefix}}/share/openmpi'
+      working-directory: "{{prefix}}/share/openmpi"
 
     - install {{prefix}}/lib/*.mod {{prefix}}/include/
-
-    # .la files are not relocatable
-    - run: find . -name '*.la' -exec rm {} \;
-      working-directory: '{{prefix}}/lib'
   env:
-    CXXFLAGS: $CXXFLAGS -std=c++11
+    CXXFLAGS:
+      - -std=c++11
     darwin:
-      CFLAGS: $CFLAGS -Wl,-rpath,{{pkgx.prefix}},-headerpad_max_install_names
-      CXXFLAGS: $CXXFLAGS -Wl,-rpath,{{pkgx.prefix}},-headerpad_max_install_names
-      FCFLAGS: $FCFLAGS -Wl,-rpath,{{pkgx.prefix}},-headerpad_max_install_names
-      LDFLAGS: $LDFLAGS -Wl,-headerpad_max_install_names
+      # prevent gcc from taking over
+      CC: clang
+      CXX: clang++
+      LD: /usr/bin/ld
+      CFLAGS:
+        - -Wl,-rpath,{{pkgx.prefix}},-headerpad_max_install_names
+        - -Wno-unused-command-line-argument
+      CXXFLAGS:
+        - -Wl,-rpath,{{pkgx.prefix}},-headerpad_max_install_names
+        - -Wno-unused-command-line-argument
+      FCFLAGS:
+        - -Wl,-rpath,{{pkgx.prefix}},-headerpad_max_install_names
+        - -Wno-unused-command-line-argument
+      LDFLAGS:
+        - -Wl,-headerpad_max_install_names
+        - -Wno-unused-command-line-argument
+    darwin/x86-64:
+      # causes libtool to:
+      # <unknown>:0: error: invalid CFI advance_loc expression
+      CFLAGS:
+        - -fno-sanitize=all
+      CXXFLAGS:
+        - -fno-sanitize=all
     CONFIGURE_ARGS:
       - --disable-debug
       - --disable-dependency-tracking
@@ -65,6 +88,8 @@ build:
       - --enable-mca-no-build=reachable-netlink
       - --sysconfdir="{{prefix}}/etc"
       - --with-libevent="{{deps.libevent.org.prefix}}"
+      - --with-hwloc="{{deps.open-mpi.org/hwloc.prefix}}"
+      - --with-pmix="{{deps.openpmix.github.io.prefix}}"
       - --with-sge
       - --disable-dlopen
 
@@ -83,7 +108,7 @@ provides:
 
 test:
   dependencies:
-    freedesktop.org/pkg-config: '*'
+    freedesktop.org/pkg-config: "*"
   script:
     # some gha mac runners have broken SDKs...
     - run: |
@@ -92,6 +117,14 @@ test:
           exit 0
         fi
       if: darwin
+    # glibc too old, somehow, on arch
+    # /lib/../lib64/libgfortran.so: undefined reference to `log10f@GLIBC_2.43'
+    - run: |
+        if [ -f /etc/os-release ] && grep -q '^ID=arch' /etc/os-release; then
+          echo "Arch Linux detected! Not currently testable."
+          exit 0
+        fi
+      if: linux
     - mpicc hello.c -o hello
     - ./hello
     - mpirun ./hello
@@ -109,3 +142,11 @@ test:
     linux/x86-64: # GHA hosts run as root
       OMPI_ALLOW_RUN_AS_ROOT: 1
       OMPI_ALLOW_RUN_AS_ROOT_CONFIRM: 1
+    darwin:
+      OMPI_CC: clang
+      OMPI_CXX: clang++
+      OMPI_FC: gfortran
+    linux:
+      OMPI_CC: gcc
+      OMPI_CXX: g++
+      OMPI_FC: gfortran

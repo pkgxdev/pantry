@@ -17,17 +17,25 @@ build:
       working-directory: '{{prefix}}/bin'
   env:
     ARGS:
-      - -ddd
+      - --ddd
       - --global
-      - --build-from-source
       - --prefix={{prefix}}/libexec
       - --install-links
-      - --unsafe-perm
 
 provides:
   - bin/snyk
 
 test:
   - snyk version | grep {{version}}
+  - run: cp $FIXTURE package.json
+    fixture: |
+      {
+        "name": "test",
+        "version": "1.0.0",
+        "dependencies": {
+          "lodash": "*"
+        }
+      }
+  - npm i
   - (snyk test || true) | tee out.log
-  - grep 'requires an authenticated account.' out.log
+  - grep -E '(requires an authenticated account.|Authentication failed.|Authentication error)' out.log

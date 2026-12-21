@@ -1,5 +1,7 @@
 distributable:
-  url: https://rsync.samba.org/ftp/rsync/rsync-{{version}}.tar.gz
+  # samba.org dropped the 3.2.x tarballs (404); the GitHub release assets are the
+  # same files (sha256 matches the samba copies for 3.4.1 and 3.5.2)
+  url: https://github.com/WayneD/rsync/releases/download/v{{version}}/rsync-{{version}}.tar.gz
   strip-components: 1
 
 versions:
@@ -11,9 +13,22 @@ dependencies:
   lz4.org: ^1
 
 build:
-  script: |
-    ./configure $ARGS
-    make --jobs {{ hw.concurrency }} install
+  dependencies:
+    linux:
+      # since v3.4.3 for linux/openat2.h
+      kernel.org/linux-headers: ">=5.6"
+  script:
+    - run: sed -i "/#include <linux\/openat2.h>/r $PROP" syscall.c
+      if: '>=3.4.3 linux'
+      prop: |
+        #ifndef SYS_openat2
+        # include <asm/unistd.h>
+        # ifdef __NR_openat2
+        #  define SYS_openat2 __NR_openat2
+        # endif
+        #endif
+    - ./configure $ARGS
+    - make --jobs {{ hw.concurrency }} install
   env:
     ARGS:
       - --disable-debug
@@ -24,21 +39,26 @@ build:
       - --disable-openssl #FIXME rsync still builds with encryption, but it is not hardware-accelerated
       - --enable-ipv6
       - --disable-xxhash #FIXME
+      - --disable-idn
+    linux:
+      # 3.4.0 fails to build otherwise.
+      CFLAGS: $CFLAGS -Wno-implicit-function-declaration
 
 provides:
   - bin/rsync
   - bin/rsync-ssl
 
-test: |
-  mkdir a
+test:
+  - mkdir a
 
-  echo foo > a/1.txt
-  echo bar > a/2.txt
-  echo baz > a/3.txt
+  - echo foo > a/1.txt
+  - echo bar > a/2.txt
+  - echo baz > a/3.txt
 
-  rsync -artv a/ b
+  - rsync -artv a/ b
 
-  for x in $(cd a && ls); do
-    test -f b/$x
-    test $(cat a/$x) = $(cat b/$x)
-  done
+  - |
+    for x in $(cd a && ls); do
+      test -f b/$x
+      test $(cat a/$x) = $(cat b/$x)
+    done

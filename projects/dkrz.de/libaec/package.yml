@@ -4,16 +4,24 @@ distributable:
 
 versions:
   github: MathisRosenhauer/libaec
-  strip: /^v/
 
 build:
-  script: |
-    ./configure $ARGS
-    make --jobs {{ hw.concurrency }} install
+  dependencies:
+    cmake.org: "*" # updates
+  script:
+    - run:
+        - ./configure $ARGS
+        - make --jobs {{ hw.concurrency }} install
+      if: <1.1.4
+    - run:
+        - cmake -S . -B build $CMAKE_ARGS
+        - cmake --build build
+        - cmake --install build
+      if: ">=1.1.4"
   env:
     ARGS:
       - --prefix="{{prefix}}"
+    CMAKE_ARGS:
+      - -DCMAKE_INSTALL_PREFIX="{{prefix}}"
 
-test:
-  script: |
-    cc -o testlibaec fixture.cpp -laec
+test: cc -o testlibaec fixture.cpp -laec
