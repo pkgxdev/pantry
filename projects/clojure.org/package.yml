@@ -1,0 +1,48 @@
+distributable:
+  url: https://github.com/clojure/brew-install/archive/refs/tags/{{version.raw}}.tar.gz
+  strip-components: 1
+
+versions:
+  github: clojure/brew-install/releases/tags
+
+dependencies:
+  openjdk.org: ">=11"
+  github.com/hanslub42/rlwrap: "*"
+
+provides:
+  - bin/clj
+  - bin/clojure
+
+build:
+  dependencies:
+    git-scm.org: "*"
+    maven.apache.org: ^3
+    perl.org: "*" # shasum, used by the upstream release task
+  script:
+    # Build the CLI from source without a prebuilt Clojure CLI: maven fetches
+    # tools.deps, which resolves upstream's :build alias for java to run.
+    - mvn -B -ntp -f props/bootstrap.pom.xml -Dmaven.repo.local="$HOME/.m2/repository" -Dmdep.outputFile="$PWD/bootstrap.classpath" org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath
+    - run: java -Duser.home="$HOME" -cp "$(cat bootstrap.classpath)" clojure.main $PROP
+      prop: |
+        (require '[clojure.tools.deps :as deps])
+        (let [basis (deps/create-basis {:user nil
+                                        :aliases [:build]
+                                        :args {:replace-paths ["."] :replace-deps {}}})]
+          (spit "build.classpath" (deps/join-classpath (:classpath-roots basis))))
+    - java -Duser.home="$HOME" -cp "$(cat build.classpath)" clojure.main -e "(require 'build) (build/release nil)"
+    - run:
+        - mkdir -p {{prefix}}/bin {{prefix}}/lib/clojure/libexec {{prefix}}/share/man/man1
+        - cp deps.edn example-deps.edn tools.edn {{prefix}}/lib/clojure/
+        - cp exec.jar clojure-tools-{{version.raw}}.jar {{prefix}}/lib/clojure/libexec/
+        - cp clojure.1 clj.1 {{prefix}}/share/man/man1/
+        # resolve the installed scripts through symlinks so the package can move
+        - sed 's|^install_dir=PREFIX$|install_dir="$(dirname "$(realpath "$0")")/../lib/clojure"|' clojure > {{prefix}}/bin/clojure
+        - sed 's|^bin_dir=BINDIR$|bin_dir="$(dirname "$(realpath "$0")")"|' clj > {{prefix}}/bin/clj
+        - chmod 755 {{prefix}}/bin/clojure {{prefix}}/bin/clj
+      working-directory: target/clojure-tools
+
+test:
+  - test "$(clojure --version)" = "Clojure CLI version {{version.raw}}"
+  - test "$(clojure -Srepro -M -e '(+ 1 2)')" = 3
+  - test "$(clj -Srepro -M -e '(+ 1 2)' </dev/null)" = 3
+  - test "$(clojure -Srepro -X clojure.core/prn :value 3)" = '{:value 3}'

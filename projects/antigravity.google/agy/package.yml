@@ -1,0 +1,56 @@
+# Antigravity CLI (`agy`) is only distributed as a prebuilt binary. The
+# download path embeds both the version and a per-release build id, which we
+# look up from the release index while building.
+
+distributable: ~
+
+display-name: Antigravity CLI
+
+warnings:
+  - vendored
+
+versions:
+  url: https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/releases
+  match: /"version":"\d+\.\d+\.\d+"/
+  strip:
+    - /^"version":"/
+    - /"$/
+
+platforms:
+  - darwin
+  - linux
+
+build:
+  dependencies:
+    curl.se: '*'
+    stedolan.github.io/jq: '*'
+  # the binary is a self-updating Go executable; no rpaths to rewrite
+  skip: fix-patchelf
+  env:
+    BASE_URL: https://storage.googleapis.com/antigravity-public/antigravity-cli
+    RELEASES_URL: https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/releases
+    linux/x86-64:
+      PLATFORM: linux-x64
+      FILE: cli_linux_x64.tar.gz
+    linux/aarch64:
+      PLATFORM: linux-arm
+      FILE: cli_linux_arm64.tar.gz
+    darwin/x86-64:
+      PLATFORM: darwin-x64
+      FILE: cli_mac_x64.tar.gz
+    darwin/aarch64:
+      PLATFORM: darwin-arm
+      FILE: cli_mac_arm64.tar.gz
+  script:
+    - build=$(curl -fsSL "$RELEASES_URL" | jq -r --arg version "{{version}}" '.[] | select(.version == $version) | .execution_id')
+    - test -n "$build"
+    - curl -fsSL "$BASE_URL/{{version}}-$build/$PLATFORM/$FILE" | tar zxf -
+    - mkdir -p "{{prefix}}/bin"
+    - install -m755 antigravity "{{prefix}}/bin/agy"
+
+provides:
+  - bin/agy
+
+test:
+  script:
+    - agy --version | grep {{version}}

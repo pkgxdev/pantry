@@ -1,6 +1,6 @@
 distributable:
   url: git+https://github.com/grpc/grpc
-  ref: v{{version}}
+  ref: ${{version.tag}}
 
 versions:
   github: grpc/grpc
@@ -25,16 +25,19 @@ provides:
     - bin/grpc_php_plugin
 
 dependencies:
-  abseil.io: ^20250127
+  # Upstream pins abseil-cpp 20260526 as of grpc 1.85 (Mutex::lock,
+  # MutexLock(Mutex&)). Pin the LTS line (^ not >=); re2 and package
+  # protobuf must be built against the same line.
+  abseil.io: ^20260526
   c-ares.org: "*"
   openssl.org: ^1.1
   github.com/google/re2: "*"
   zlib.net: "*"
   linux:
     gnu.org/gcc/libstdcxx: 14
-    # grpc links to specific versions, so we use theirs
-    # on darwin
-    protobuf.dev: 30.0.0 # as of 1.72.0
+    # Must share abseil LTS with grpc. 36.2.0 is built against 20260526;
+    # earlier bottles use 20250512 or 20250127 and mangle differently.
+    protobuf.dev: 36.2.0
 
 build:
   dependencies:
@@ -134,7 +137,9 @@ test:
   dependencies:
     freedesktop.org/pkg-config: ^0
   script:
-    - run: (grpc_cli ls localhost:58931 2>&1 || true) | grep -E "(failed to connect to all addresses|rpc failed)"
+    - run:
+        - (grpc_cli ls localhost:58931 2>&1 || true) | tee out
+        - grep -E "(failed to connect to all addresses|rpc failed)" out
       if: darwin
     - run: clang++ $FIXTURE -o test $PKG_CONFIG $LIBS
       fixture:

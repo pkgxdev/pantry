@@ -36,6 +36,12 @@ build:
       gnu.org/gcc: 14
       gnu.org/binutils: "*"
   script:
+    # the facebook libs release in lockstep; a sibling resolved at another
+    # version (a weekly build racing its deps) must fail, not link mixed ABIs
+    - test "{{deps.github.com/facebookincubator/fizz.version}}" = "{{version}}"
+    - test "{{deps.facebook.com/folly.version}}" = "{{version}}"
+    - test "{{deps.facebook.com/wangle.version}}" = "{{version}}"
+    - test "{{deps.facebook.com/mvfst.version}}" = "{{version}}"
     # arm differences preventing compilation
     - run: sed -i 's/^static_assert(is_supported_integral_type<char>);/\/\/&/' object.h
       working-directory: thrift/compiler/whisker
@@ -100,6 +106,16 @@ build:
         -e '/^  INTERFACE_LINK_LIBRARIES/ s|/v([0-9]+)(\.[0-9]+)*[a-z]?/lib|/v\1/lib|g'
         FBThriftTargets.cmake
       working-directory: ${{prefix}}/lib/cmake/fbthrift
+      if: '<2026.11.23'
+
+    # 2026.11.23 moved the exported targets to lib/cmake/thrift/thrift-targets.cmake
+    - run: sed -i -E
+        -e "s:{{pkgx.prefix}}:\$\{_IMPORT_PREFIX\}/../../..:g"
+        -e '/^  INTERFACE_INCLUDE_DIRECTORIES/ s|/v([0-9]+)(\.[0-9]+)*[a-z]?/include|/v\1/include|g'
+        -e '/^  INTERFACE_LINK_LIBRARIES/ s|/v([0-9]+)(\.[0-9]+)*[a-z]?/lib|/v\1/lib|g'
+        thrift-targets.cmake
+      working-directory: ${{prefix}}/lib/cmake/thrift
+      if: '>=2026.11.23'
   env:
     CMAKE_ARGS:
       - -DCMAKE_INSTALL_PREFIX="{{prefix}}
