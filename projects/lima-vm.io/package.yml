@@ -6,29 +6,39 @@ versions:
   github: lima-vm/lima
 
 dependencies:
-  qemu.org: '*'
+  qemu.org: "*"
 
 build:
   dependencies:
-    go.dev: '*'
+    go.dev: "*"
+    linux:
+      gnu.org/gcc: "*"
   script:
-    - run: |
-        sed -i.bak -e's/ldflags="/ldflags="-buildmode=pie /' Makefile
-        rm Makefile.bak
+    - run:
+        - sed -i -e's/ldflags="/ldflags="-buildmode=pie /' ../Makefile
+        - ln -s "{{deps.gnu.org/gcc.prefix}}/bin/$ARCH-linux-gnu-gcc" .
+      working-directory: .bin
       if: linux
     - make $ARGS binaries
     - mkdir -p {{prefix}}
     - mv ./_output/* {{prefix}}/
   env:
-    CC: clang
-    CXX: clang++
-    LD: clang
+    darwin:
+      CC: clang
+      CXX: clang++
+      LD: clang
     ARGS:
       - VERSION={{version}}
     linux:
+      PATH: "$SRCROOT/.bin:$PATH"
       ARGS:
         - CONFIG_GUESTAGENT_ARCH_ARMV7L=n
         - CONFIG_GUESTAGENT_ARCH_RISCV64=n
+        - CONFIG_GUESTAGENT_ARCH_S390X=n
+    x86-64:
+      ARCH: x86_64
+    aarch64:
+      ARCH: aarch64
 
 provides:
   - bin/apptainer.lima
@@ -40,4 +50,6 @@ provides:
   - bin/podman.lima
 
 test:
-  limactl --version | grep {{version}}
+  # can't even call --version as root.
+  - if test "$(id -u)" = 0; then echo "Skipping test as root user"; exit 0; fi
+  - limactl --version | grep {{version}}

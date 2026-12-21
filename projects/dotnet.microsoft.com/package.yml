@@ -11,10 +11,13 @@ warnings:
 
 runtime:
   env:
-    DOTNET_ROOT: "{{prefix}}"
+    DOTNET_ROOT: '{{prefix}}'
+
 dependencies:
   linux:
     unicode.org: ^71
+    openssl.org: '*'
+
 build:
   dependencies:
     curl.se: '*'
@@ -22,16 +25,24 @@ build:
   script:
     - curl -L "https://dotnetcli.azureedge.net/dotnet/Sdk/{{version}}/dotnet-sdk-{{version}}-${PLATFORM}.tar.gz" | tar zxf -
     - run: ln -s ../dotnet ./dotnet
-      working-directory: "{{prefix}}/bin"
+      working-directory: '{{prefix}}/bin'
   env:
     darwin/aarch64: { PLATFORM: osx-arm64 }
-    darwin/x86-64:  { PLATFORM: osx-x64 }
-    linux/aarch64:  { PLATFORM: linux-arm64 }
-    linux/x86-64:   { PLATFORM: linux-x64 }
+    darwin/x86-64: { PLATFORM: osx-x64 }
+    linux/aarch64: { PLATFORM: linux-arm64 }
+    linux/x86-64: { PLATFORM: linux-x64 }
 
 provides:
   - bin/dotnet
 
 test:
+  env:
+    # runtime 10.0.13+ creates NuGet's first-run named mutex under $TMPDIR and
+    # dies with lstat("") when it's unset (macOS runners export none).
+    TMPDIR: /tmp
+    # /tmp is a symlink on macOS, and NuGet opens $TMPDIR with O_NOFOLLOW (ENOTDIR)
+    darwin:
+      TMPDIR: /private/tmp
   script:
     - dotnet --version | grep {{version}}
+    - dotnet new console -o test

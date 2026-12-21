@@ -10,9 +10,14 @@ versions:
 
 build:
   dependencies:
-    rust-lang.org/cargo: ^0.77
+    rust-lang.org: ^1.85
+    rust-lang.org/cargo: "*"
+    github.com/mikefarah/yq: ">=4" # safe-edit toml version field
   script:
-    cargo install --locked --path . --root {{prefix}}
+    # missing version bump
+    - yq -i '.package.version = "{{version}}"' Cargo.toml
+    - run: EXTRA_ARGS="-Znext-lockfile-bump"
+      if: ">=1.10"
+    - cargo install --locked --path . --root {{prefix}} $EXTRA_ARGS
 
-test:
-  maturin --version | grep {{version}}
+test: maturin --version | grep {{version}}

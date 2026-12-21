@@ -1,0 +1,109 @@
+distributable:
+  url: https://github.com/chrchang/plink-ng/archive/refs/tags/{{version.tag}}.tar.gz
+  strip-components: 1
+
+versions:
+  github: chrchang/plink-ng/tags
+  # The repo tags two different programs: plink2 as v2.0.0-a.* and plink 1.9 as
+  # v1.9.0-b.*. This package builds the 2.0/ subtree, so a 1.9 tag compiles
+  # whatever plink2 source happened to sit in the tree at that point and then
+  # reports its own 2.0.0-a.* version, failing the version test (#14262).
+  # NOTE: `ignore` is matched against the POST-`strip` name, so this targets
+  # 1.9.0.7.12, not the raw tag v1.9.0-b.7.12.
+  ignore: /^v?1\./
+  strip: /-[ab]/
+
+# plink2 (the 2.0/ subtree) is C++ with bundled zstd/libdeflate/mini-gmp.
+# NO_LAPACK=1: the Makefile's only external linear-algebra option is ATLAS
+# (-lcblas -latlas, absent) and wiring in openblas drags an unresolved gfortran
+# runtime; NO_LAPACK builds the self-contained core (data mgmt, freq, assoc, LD).
+dependencies:
+  zlib.net: 1
+  linux:
+    gnu.org/gcc/libstdcxx: "*"
+
+build:
+  dependencies:
+    linux:
+      gnu.org/gcc: "*"
+  working-directory: 2.0/build_dynamic
+  script:
+    # a.6.x NOLAPACK omits BLAS_SET_NUM_THREADS (call sites still use it);
+    # a.7.x already defines it as a no-op
+    - run: |
+        f=../plink2_matrix.h
+        if ! grep -A6 '^#ifdef NOLAPACK$' "$f" | grep -q BLAS_SET_NUM_THREADS; then
+          awk '
+            !done && /^#ifdef NOLAPACK$/ {
+              print
+              print "#ifndef BLAS_SET_NUM_THREADS"
+              print "#define BLAS_SET_NUM_THREADS(num)"
+              print "#endif"
+              done=1
+              next
+            }
+            { print }
+          ' "$f" > "$f.new" && mv "$f.new" "$f"
+        fi
+    # NOLAPACK uses fabs without <cmath>. Anchor on <string.h>: a.6.x has no
+    # <algorithm> include, so that anchor silently matched nothing there.
+    - run:
+        - if ! grep -q cmath plink2_base.h; then
+        - sed -i -f $PROP plink2_base.h
+        - grep -q '^#include <cmath>' plink2_base.h
+        - fi
+      if: linux/x86-64
+      working-directory: ../include
+      prop: |
+        /^#include <string.h>/a #include <cmath>
+    # gcc 16 dropped the evex512 target attribute; a.6.x vendors a libdeflate
+    # that still emits it (fixed upstream in ebiggers/libdeflate@2a3762cf)
+    - run:
+        - if grep -q 'GCC_PREREQ(14, 0) ||' cpu_features.h; then
+        - sed -i -f $PROP cpu_features.h
+        - fi
+      if: linux/x86-64
+      working-directory: ../libdeflate/lib/x86
+      prop: |
+        s/GCC_PREREQ(14, 0)/(GCC_PREREQ(14, 0) \&\& !GCC_PREREQ(16, 0))/
+    - make $ARGS
+    - mkdir -p {{prefix}}/bin
+    - install -m0755 plink2 {{prefix}}/bin/plink2
+    - install -m0755 pgen_compress {{prefix}}/bin/pgen_compress
+  env:
+    ARGS:
+      - NO_LAPACK=1
+      - --jobs {{hw.concurrency}}
+    darwin:
+      ARGS:
+        - CC=cc
+        - CXX=c++
+    linux:
+      ARGS:
+        - CC=gcc
+        - CXX=g++
+
+test:
+  dependencies:
+    gnu.org/sed: "*"
+  script:
+    - (plink2 --version 2>&1 || true) | tee out
+    - grep "{{version.tag}}" out
+    - grep "PLINK v2" out
+    # 4 samples, genotypes 0/0 0/1 1/1 0/1 → ALT allele freq 0.5
+    - run:
+        # some builds add a blank line
+        - sed -i 5d $FIXTURE
+        - plink2 --vcf $FIXTURE --freq --out f
+      fixture:
+        extname: vcf
+        content: |
+          ##fileformat=VCFv4.2
+          ##contig=<ID=1>
+          #CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	S1	S2	S3	S4
+          1	100	rs1	A	G	.	.	.	GT	0/0	0/1	1/1	0/1
+    - test "$(awk 'NR==2{print $5}' f.afreq)" = "0.5"
+
+provides:
+  - bin/plink2
+  - bin/pgen_compress

@@ -1,0 +1,58 @@
+distributable:
+  url: https://github.com/Parchive/par2cmdline/releases/download/{{version.tag}}/par2cmdline-{{version}}.tar.bz2
+  strip-components: 1
+
+versions:
+  github: Parchive/par2cmdline
+
+dependencies:
+  linux:
+    gnu.org/gcc/libstdcxx: 14
+
+build:
+  dependencies:
+    cmake.org: ^3
+  script:
+    # 2.0.0 dropped autotools for CMake (no ./configure in the tarball).
+    - run: ./configure --prefix="{{prefix}}"
+      if: '<2'
+    - run: make --jobs {{hw.concurrency}} install
+      if: '<2'
+    - run: cmake -S . -B build -DCMAKE_INSTALL_PREFIX="{{prefix}}"
+      if: '>=2'
+    - run: cmake --build build --parallel {{hw.concurrency}}
+      if: '>=2'
+    - run: cmake --install build
+      if: '>=2'
+    - run:
+        - ln -sf par2 par2create
+        - ln -sf par2 par2verify
+        - ln -sf par2 par2repair
+      working-directory: '{{prefix}}/bin'
+  env:
+    linux:
+      # 1.3.0 added `(std::ostringstream() << ... ).str()` (twice in
+      # par2repairer.cpp; the idiom appears zero times in 1.2.0). That relies
+      # on LWG 1203, where the rvalue operator<< returns the derived stream so
+      # .str() is reachable -- libstdc++ implements it from GCC 9. The linux
+      # builder installs libstdc++-8-dev, and clang autodetects
+      # /usr/include/c++/8, whose operator<< returns the base basic_ostream&:
+      # "no member named 'str'". Point clang at the libstdcxx we depend on.
+      CXXFLAGS: $CXXFLAGS --gcc-toolchain={{ deps.gnu.org/gcc/libstdcxx.prefix }}
+
+provides:
+  - bin/par2
+  - bin/par2create
+  - bin/par2verify
+  - bin/par2repair
+
+test:
+  - run: cp $FIXTURE test.txt
+    fixture: this is pkgx
+  - par2 create -r100 test.txt
+  - echo foo > test.txt
+  - test "$(cat test.txt)" = "foo"
+  - '! par2 verify test.txt.par2'
+  - par2 repair test.txt.par2
+  - par2 verify test.txt.par2
+  - test "$(cat test.txt)" = "this is pkgx"

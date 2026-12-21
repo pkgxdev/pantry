@@ -22,15 +22,12 @@ companions:
   gnu.org/coreutils: 9
   # awk for `std:sum()`
   gnu.org/gawk: 5
-  # this should be necessary, but compiler.rs hardcodes the
-  # path to /bin/bash
-  # https://github.com/Ph0enixKM/Amber/issues/109
-  # gnu.org/bash: 5
+  gnu.org/bash: 5
 
 build:
   dependencies:
-    rust-lang.org: '>=1.56'
-    rust-lang.org/cargo: '*'
+    rust-lang.org: ">=1.56"
+    rust-lang.org/cargo: "*"
   script: cargo install --locked --path . --root {{prefix}}
 
 test:
@@ -40,9 +37,11 @@ test:
     - run: cat $FIXTURE >test.ab
       fixture:
         extname: ab
-        content: |
-          echo ((12 + 34) * 9) % 4
+        content: echo(((12 + 34) * 9) % 4)
     - test "$(amber test.ab)" = 2
-    - test "$(pkgx test.ab)" = 2
-    - amber test.ab test.sh
+    - test "$(pkgx --sync test.ab)" = 2
+    - run: amber test.ab test.sh
+      if: <0.4
+    - run: amber build test.ab
+      if: ">=0.4"
     - test "$(./test.sh)" = 2
