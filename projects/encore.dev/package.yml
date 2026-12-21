@@ -22,17 +22,33 @@ dependencies:
 build:
   dependencies:
     go.dev: ~1.23.3
+    # 2.x only; go.dev ~1.23 fetches the newer toolchain 2.x's go.mod names
+    rust-lang.org: "*"
+    rust-lang.org/cargo: "*"
+    protobuf.dev: "*"
+    cmake.org: "*"
   script:
-    - go mod download
-    - go build $ARGS -ldflags="$GO_LDFLAGS" -o "{{prefix}}"/bin/encore ./cli/cmd/encore
-    - go build $ARGS -ldflags="$GO_LDFLAGS" -o "{{prefix}}"/bin/git-remote-encore ./cli/cmd/git-remote-encore
+    # 2.0 is a Rust rewrite; the CLI, the git helper, the cue evaluator and the Go SDK sources are
+    # what upstream's xtask dist archives (its runtimes download as components on first use)
+    - run:
+        - cargo build --locked --release --package encore-cli --package encore-git-remote
+        - mkdir -p "{{prefix}}"/bin "{{prefix}}"/sdk
+        - cp target/release/encore target/release/git-remote-encore "{{prefix}}"/bin
+        - CGO_ENABLED=0 go build -o "{{prefix}}"/bin/cueeval-encore ./cmd/cueeval-encore
+        - cp -R sdk/go sdk/go-api "{{prefix}}"/sdk
+      if: '>=2'
+    - run:
+        - go mod download
+        - go build $ARGS -ldflags="$GO_LDFLAGS" -o "{{prefix}}"/bin/encore ./cli/cmd/encore
+        - go build $ARGS -ldflags="$GO_LDFLAGS" -o "{{prefix}}"/bin/git-remote-encore ./cli/cmd/git-remote-encore
+      if: <2
     - run: cp -a runtime "{{prefix}}"
       if: <1.28.0
     # runtime renamed to runtimes in 1.28.0
     - run:
         - cp -a runtimes "{{prefix}}"
         - ln -s runtimes/go "{{prefix}}/runtime"
-      if: '>=1.28.0'
+      if: '>=1.28.0<2'
   env:
     GO111MODULE: on
     ARGS:
@@ -50,4 +66,8 @@ build:
 
 test:
   # test errors checking update api; looks like it still runs fine.
-  - (encore version || true) | grep {{version}}
+  - run: (encore version || true) | grep {{version}}
+    if: <2
+  # 2.x's `version` starts a daemon
+  - run: encore --version | grep {{version}}
+    if: '>=2'

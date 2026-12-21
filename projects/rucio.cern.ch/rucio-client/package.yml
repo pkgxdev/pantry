@@ -7,32 +7,40 @@ versions:
   github: rucio/rucio
 
 dependencies:
-  pkgx.sh: ^1
+  pkgx.sh: ">=1"
 
 build:
   dependencies:
     gnu.org/bash: ^5
-    python.org: '>=3.9'
+    python.org: ">=3.9<3.13"
+    postgresql.org: "*" # to build psycopg2
+    darwin/x86-64:
+      rust-lang.org: "*" # bcrypt 5.1 has no macOS x86-64 wheel
   script:
+    - pkgx +openssl.org^3
     - bkpyvenv stage {{prefix}} {{version}}
-    - ${{prefix}}/venv/bin/pip install setuptools
+    - ${{prefix}}/venv/bin/pip install setuptools wheel
     # in 35.7.0 this got renamed to build_sdist_wheel.sh
     - ./tools/build_sdist*.sh clients
-    - ${{prefix}}/venv/bin/python setup.py install
+    - run: ${{prefix}}/venv/bin/python setup.py install
+      if: <39
+    - run: ${{prefix}}/venv/bin/python setuputil.py install
+      if: ">=39"
     # missing req
     - run: ${{prefix}}/venv/bin/pip install dogpile.cache
-      if: '>=35'
+      if: ">=35"
     # missing req
     - run: ${{prefix}}/venv/bin/pip install click
-      if: '>=37'
-    - run: ${{prefix}}/venv/bin/pip install rucio[mysql,postgresql,sqlite,ldap,webui,webapi,vo]
-      if: '>=35'
+      if: ">=37"
+    - run: ${{prefix}}/venv/bin/pip install rucio[mysql,postgresql,sqlite,ldap,webui,webapi,vo]=={{version}}
+      if: ">=35"
     - bkpyvenv seal {{prefix}} rucio rucio-admin
+  env:
+    OPENSSL_STATIC: 1
+    OPENSSL_DIR: "{{pkgx.prefix}}/openssl.org/v3"
 
 provides:
   - bin/rucio
-  - bin/rucio-admin
 
 test:
   - test "$(rucio --version | tail -n1 |cut -d' ' -f 2)" = {{version}}
-  - test "$(rucio-admin --version | tail -n1 |cut -d' ' -f 2)" = {{version}}

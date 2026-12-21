@@ -19,21 +19,37 @@ dependencies:
 
 build:
   dependencies:
-    gnu.org/patch: '*'
-    info-zip.org/zip: '*'
+    gnu.org/patch: "*"
+    info-zip.org/zip: "*"
     linux:
-      curl.se: '*'
-      tukaani.org/xz: '*' # for tar -xJ
+      curl.se: "*"
+      tukaani.org/xz: "*" # for tar -xJ
   script:
+    - run: ./configure $ARGS
+      working-directory: unix
+    # >=9.0.4: the bundled-package subbuild (configure-packages, e.g. `thread`)
+    # RUNS the just-built tclsh, but it can't load its not-yet-installed
+    # libtcl9.0 — the install path is baked in (install_name on darwin / RPATH on
+    # linux) and nothing's installed mid-`make`. fix-machos can't help (it runs
+    # in the post-build fix-up phase). So build the core first (`binaries`, no
+    # packages), stage libtcl9.0 where tclsh expects it, then build the rest;
+    # `make install` overwrites the staged copy. LD_LIBRARY_PATH covers linux
+    # (dyld ignores it on darwin, where the staged install_name path resolves).
     - run:
-        - ./configure $ARGS
+        - make --jobs {{hw.concurrency}} binaries
+        - mkdir -p {{prefix}}/lib
+        - cp libtcl{{version.marketing}}.* {{prefix}}/lib/
+        - export LD_LIBRARY_PATH="{{prefix}}/lib:$LD_LIBRARY_PATH"
+      working-directory: unix
+      if: ">=9.0.4"
+    - run:
         - make --jobs {{hw.concurrency}}
         - make --jobs {{hw.concurrency}} install
         - make --jobs {{hw.concurrency}} install-private-headers
       working-directory: unix
 
-    - run: ln -s tclsh{{version.marketing}} tclsh
-      working-directory: '{{prefix}}/bin'
+    - run: if test ! -f tclsh; then ln -s tclsh{{version.marketing}} tclsh; fi
+      working-directory: "{{prefix}}/bin"
 
     # fixed in 8.6.14
     - run:
@@ -42,21 +58,29 @@ build:
       working-directory: tk
       if: <8.6.14
 
+    # tk >= 9.1 flips --enable-xft's default to a literal `yes` (9.0 probed
+    # xft-config and only set HAVE_XFT when Xft was actually found) and adds
+    # bidi support defaulting on, which hard-requires harfbuzz. We build Tk
+    # --without-x with no font stack, so disable both to restore the 9.0.x
+    # effective configuration (plain tkUnixFont.o). Hits darwin too: aqua
+    # also defaults to `no` there, so the X11 code path is compiled.
+    - run: export TK_EXTRA_CONFIGURE="--disable-bidi --disable-xft"
+      if: ">=9.1"
     - run:
         - curl -L "$res_tk" | tar -xz --strip-components=1
         - cd unix
-        - ./configure $ARGS --without-x --with-tcl={{prefix}}/lib
+        - ./configure $ARGS --without-x --with-tcl={{prefix}}/lib ${TK_EXTRA_CONFIGURE:-}
         - make --jobs {{hw.concurrency}}
         - make --jobs {{hw.concurrency}} install
         - make --jobs {{hw.concurrency}} install-private-headers
       working-directory: tk
 
-    - run: ln -s wish{{version.marketing}} wish
-      working-directory: '{{prefix}}/bin'
+    - run: if test ! -f wish; then ln -s wish{{version.marketing}} wish; fi
+      working-directory: "{{prefix}}/bin"
 
     - run:
         - curl -L "$res_critcl" | tar -xz --strip-components=1
-        - sed -i "s|package require Tcl 8.6|package require Tcl {{version.major}}|g" build.tcl
+        - sed -i "s|package require Tcl 8.6.9$|package require Tcl {{version.major}}|g" build.tcl
         - tclsh build.tcl install
       working-directory: critcl
 
@@ -68,57 +92,94 @@ build:
         - make --jobs {{hw.concurrency}} critcl
         - cp -r modules/tcllibc {{prefix}}/lib/
       working-directory: tcllib
-      # not working on 9 yet
-      if: <9
 
     - run:
         - curl -L "$res_tcltls" | tar -xz --strip-components=1
+        - sed -i '/SSL_SESSION_get0_ticket_appdata/s/&ticket/(void **)\&ticket/' generic/tls.c
         - ./configure $TLS_ARGS
+        - make --jobs {{hw.concurrency}}
         - make --jobs {{hw.concurrency}} install
       working-directory: tcltls
-      # not working on 9 yet
-      if: <9
 
     - run:
         - curl -L "$res_itk4" | tar -xz --strip-components=1
         - itcl_dir=$(ls -d {{prefix}}/lib/itcl* | tail -n 1)
         - ./configure $ITK4_ARGS --with-itcl=$itcl_dir
         - make --jobs {{hw.concurrency}}
-        - make --jobs {{hw.concurrency}} install
+        # missing ./tclconfig/install-sh
+        - cp -a ../tcltls/tclconfig .
+        - make install
       working-directory: itk4
-      # not working on 9 yet
-      if: <9
 
     - rm {{prefix}}/bin/sqlite3_analyzer
 
     # fix config scripts
     - run: sed -i -f $PROP *.sh
-      working-directory: '{{prefix}}/lib'
+      working-directory: "{{prefix}}/lib"
       prop: |
         s|='\(.*\){{prefix}}\(.*\)'|="\1$(cd $(dirname $0) \&\& pwd)/..\2"|g
         s|="\(.*\){{prefix}}\(.*\)"|="\1$(cd $(dirname $0) \&\& pwd)/..\2"|g
     - run: sed -i -f $PROP */*.sh
-      working-directory: '{{prefix}}/lib'
+      working-directory: "{{prefix}}/lib"
       prop: |
         s|='\(.*\){{prefix}}\(.*\)'|="\1$(cd $(dirname $0) \&\& pwd)/../..\2"|g
         s|="\(.*\){{prefix}}\(.*\)"|="\1$(cd $(dirname $0) \&\& pwd)/../..\2"|g
+
+    # darwin: we skip fix-machos because its ruby-macho re-sign keeps a lib's ld
+    # `linker-signed` flag with stale hashes -> invalid sig -> arm64 Killed:9. So
+    # do the relocation ourselves with cctools + a clean codesign. For every
+    # Mach-O: rewrite its own id and any {{prefix}}/ self-reference (libtcl,
+    # libtcl9tk, ...; names vary by version, so match generically rather than
+    # hardcode) to a @loader_path path, swap the absolute pkgx-root rpath baked
+    # by the build for a @loader_path-relative one, then re-sign. All paths are
+    # computed per file depth (../-chain from the file's dir back to {{prefix}},
+    # then two more up to the pkgx root). This makes the bottle self-contained.
+    - run:
+        - for f in $(find bin lib -type f); do
+        - file "$f" | grep -q Mach-O || continue
+        - up="$(dirname "$f" | sed 's:[^/][^/]*:..:g')"
+        - id=$(otool -D "$f" | sed -n 2p)
+        - case "$id" in {{prefix}}/*) install_name_tool -id "@rpath/${id##*/}" "$f";; esac
+        - for dep in $(otool -L "$f" | awk 'NR>1{print $1}' | grep -F "{{prefix}}/"); do
+        - install_name_tool -change "$dep" "@loader_path/$up/${dep#{{prefix}}/}" "$f"
+        - done
+        - install_name_tool -add_rpath "@loader_path/$up/../.." "$f"
+        - if otool -l "$f" | grep -qF "{{pkgx.prefix}} (offset"; then install_name_tool -delete_rpath {{pkgx.prefix}} "$f"; fi
+        - codesign --remove-signature "$f"
+        - codesign -s - --force "$f"
+        - done
+      working-directory: ${{prefix}}
+      if: darwin
+  skip: fix-machos
   env:
-    res_critcl: https://github.com/andreas-kupries/critcl/archive/refs/tags/3.2.tar.gz
-    res_tcllib: https://downloads.sourceforge.net/project/tcllib/tcllib/1.21/tcllib-1.21.tar.xz
-    res_tcltls: https://core.tcl-lang.org/tcltls/uv/tcltls-1.7.22.tar.gz
+    res_critcl: https://github.com/andreas-kupries/critcl/archive/refs/tags/3.3.1.tar.gz
+    res_tcllib: https://downloads.sourceforge.net/project/tcllib/tcllib/2.0/tcllib-2.0.tar.xz
+    res_tcltls: https://core.tcl-lang.org/tcltls/tarball/e03e54ee87/tcltls-e03e54ee87.tar.gz
     res_tk: https://downloads.sourceforge.net/project/tcl/Tcl/{{version}}/tk{{version}}-src.tar.gz
     patch_1: https://raw.githubusercontent.com/macports/macports-ports/db4f8f774193/x11/tk/files/fix-themechanged-error.patch
     patch_2: https://raw.githubusercontent.com/macports/macports-ports/6a93695d61d3/x11/tk/files/fix-kvo-crash.diff
-    res_itk4: https://downloads.sourceforge.net/project/incrtcl/%5Bincr%20Tcl_Tk%5D-4-source/itk%204.1.0/itk4.1.0.tar.gz
+    res_itk4: https://github.com/tcltk/itk/archive/refs/tags/itk-4-2-3.tar.gz
     ARGS:
       - --prefix={{prefix}}
       - --includedir={{prefix}}/include/tcl-tk
       - --mandir={{prefix}}/share/man
       - --enable-threads
-    TCL_PACKAGE_PATH: '{{prefix}}/lib'
-    PATH: '{{prefix}}/bin:$PATH'
+      - --enable-64bit
+      # Tcl appends the zipfs archive to the END of libtcl/libtk (after
+      # __LINKEDIT), which makes install_name_tool reject them ("__LINKEDIT
+      # segment does not cover the end of the file"). Disable zipfs so the libs
+      # are plain Mach-O we can relocate + re-sign; the script library installs
+      # on-disk instead (fine for a bottle). Harmless on 8.6 (zipfs off there).
+      - --disable-zipfs
+    TCL_PACKAGE_PATH: "{{prefix}}/lib"
+    PATH: "{{prefix}}/bin:$PATH"
+    darwin:
+      # headerpad so our post-build install_name_tool can ADD an rpath to every
+      # Mach-O. critcl appends $LDFLAGS to its link line (critcl.tcl), and the TEA
+      # packages honour it too, so the critcl-built dylibs (tcllibc/md5c/…) and
+      # tcltls/etc. get the room they otherwise lack ("load commands do not fit").
+      LDFLAGS: $LDFLAGS -Wl,-headerpad_max_install_names
     TLS_ARGS:
-      - --with-ssl=openssl
       - --with-openssl-dir={{deps.openssl.org.prefix}}
       - --prefix={{prefix}}
       - --mandir={{prefix}}/share/man
@@ -130,9 +191,6 @@ build:
       - --with-tk={{prefix}}/lib
       - --with-tkinclude={{prefix}}/include/tcl-tk
       - --with-itcl={{prefix}}/lib/itcl*
-    x86-64:
-      ARGS:
-        - --enable-64bit
 
 provides:
   - bin/tclsh
@@ -140,5 +198,42 @@ provides:
   - bin/critcl
 
 test:
-  - tclsh test.tcl
-  - tclsh version.tcl | grep {{version}}
+  - run: tclsh $FIXTURE | tee out.log
+    fixture:
+      extname: tcl
+      content: |
+        puts [info patchlevel]
+        exit
+  - grep {{version}} out.log
+  - run: wish $FIXTURE
+    fixture:
+      extname: tcl
+      content: |
+        # Check that Itcl and Itk load, and that we can define, instantiate,
+        # and query the properties of a widget.
+
+        # If anything errors, just exit
+        catch {
+            package require Itcl
+            package require Itk
+
+            # Define class
+            itcl::class TestClass {
+                inherit itk::Toplevel
+                constructor {args} {
+                    itk_component add bye {
+                        button $itk_interior.bye -text "Bye"
+                    }
+                    eval itk_initialize $args
+                }
+            }
+
+            # Create an instance
+            set testobj [TestClass .#auto]
+
+            # Check the widget has a bye component with text property "Bye"
+            if {[[$testobj component bye] cget -text]=="Bye"} {
+                puts "OK"
+            }
+        }
+        exit
