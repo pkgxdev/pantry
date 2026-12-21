@@ -31,14 +31,22 @@ build:
     github.com/skystrife/cpptoml: "*"
     # these need version locking, but we don't support that yet
     # facebook.com/fbthrift: '{{version}}'
-    # facebook.com/mvfst: '{{version}}h
+    # facebook.com/mvfst: '{{version}}'
     facebook.com/fbthrift: "*"
     facebook.com/mvfst: "*"
     google.com/googletest: "*"
     rust-lang.org: "*"
+    curl.se: "*"
     linux:
       gnu.org/gcc: 14
   script:
+    # the facebook libs release in lockstep; a sibling resolved at another
+    # version (a weekly build racing its deps) must fail, not link mixed ABIs
+    - test "{{deps.facebook.com/edencommon.version}}" = "{{version}}"
+    - test "{{deps.facebook.com/fb303.version}}" = "{{version}}"
+    - test "{{deps.facebook.com/folly.version}}" = "{{version}}"
+    - test "{{deps.facebook.com/fbthrift.version}}" = "{{version}}"
+    - test "{{deps.facebook.com/mvfst.version}}" = "{{version}}"
     # replace build-time WATCHMAN_STATE_DIR with run-time WATCHMAN_STATE_DIR
     - run:
         - mainfile=$(find . -name "main.cpp")
@@ -66,7 +74,21 @@ build:
         - done
       if: ">=2026.6.8"
 
+    # missing export
+    - run:
+        - if test ! -f GlobPath.h; then
+        - curl -LO https://github.com/facebook/sapling/raw/refs/heads/main/eden/fs/utils/GlobPath.h
+        - fi
+      if: ">=2026.8.3"
+      working-directory: eden/fs/utils
+
     - cmake -S . -B build $CMAKE_ARGS -DCMAKE_C_FLAGS="$CFLAGS" -DCMAKE_CXX_FLAGS="$CXXFLAGS"
+    # fb303's libfb303_thrift_cpp already carries fbthrift's runtime, but exports
+    # some of it weak; the strong copy in fbthrift's static libthriftprotocol.a
+    # then overrides it and gets linked in a second time, so gflags aborts with
+    # "linked both statically and dynamically" (thrift_cpp2_protocol_reader_string_limit)
+    - run: sed -i.bak -E 's# [^ ]*/libthriftprotocol\.a##g' build/CMakeFiles/watchman.dir/link.txt
+      if: darwin
     - cmake --build build
     - cmake --install build
     - mkdir -p {{prefix}}/var/run/watchman
@@ -118,7 +140,15 @@ test:
       fi
     - watchman --version
     - watchman -v | grep {{version}}
-    - watchman watch $ARGS .
+    - run: watchman watch $ARGS .
+      if: linux
+    # macOS daemonizes through a per-user LaunchAgent that headless runners
+    # may never start (atlas, macOS 26: no socket, no log), so run it directly
+    - run: |
+        watchman --foreground $ARGS &
+        for _ in $(seq 30); do test -S sock && break; sleep 1; done
+        watchman --sockname=$PWD/sock watch .
+      if: darwin
     - kill $(cat pid)
     - cat state | grep {{version}}
   env:

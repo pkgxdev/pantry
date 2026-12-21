@@ -20,8 +20,14 @@ provides:
   - bin/ed2k-link
 
 build:
+  env:
+    darwin:
+      # the installed binary's librhash load path comes out malformed after fix-macho
+      # (@loader_path/../lib/librhash.1.dylib/librhash.1.4.7.dylib) and 1.4.7 then dies
+      # with SIGILL on x64; link it statically
+      CONFIGURE_ARGS: --enable-static=librhash
   script:
-    - ./configure --prefix={{ prefix }}
+    - ./configure --prefix={{ prefix }} $CONFIGURE_ARGS
 
     # Somehow, this doesn't get made in proper sequence in
     # 1.4.4

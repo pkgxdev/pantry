@@ -30,6 +30,10 @@ build:
         library_dirs = {{deps.openblas.net.prefix}}/lib
         include_dirs = {{deps.openblas.net.prefix}}/include
     - python -m pip install --prefix {{prefix}} .
+    # meson found an endian.h in the build env that consumers' SDK lacks (darwin has only machine/ and sys/)
+    - run: sed -i '/NPY_HAVE_ENDIAN_H/d' _numpyconfig.h
+      working-directory: "{{prefix}}/lib/python{{deps.python.org.version.marketing}}/site-packages/numpy/_core/include/numpy"
+      if: darwin
     - run: ln -sf python{{deps.python.org.version.marketing}} python{{deps.python.org.version.major}}
       working-directory: ${{prefix}}/lib
     - run: sed -i "s|{{deps.python.org.prefix}}/bin/python|/usr/bin/env python|g" f2py

@@ -13,6 +13,7 @@ versions:
   # each repo contains all the prior repo tags at the time of the fork,
   # as well as tags like 21+10, which should be 21.0.0.10, but parses to
   # 21.10.0.
+  # 25 lives in openjdk.org/v25
   - github: openjdk/jdk21u/tags
     transform: 'v => v.match(/jdk-21\.0\./) ? v.replace(/\+/, ".").replace(/^jdk-/, "") : undefined'
   - github: openjdk/jdk17u/tags
@@ -111,6 +112,8 @@ build:
     darwin:
       BOOT_JDK_DIR: $SRCROOT/boot-jdk/Contents/Home
       JDK_DIR: build/*/images/jdk-bundle/jdk-{{version.marketing}}.{{version.patch}}.jdk/Contents/Home/*
+      # fix-machos needs room to rewrite install names
+      LDFLAGS: ${LDFLAGS:+$LDFLAGS }-Wl,-headerpad_max_install_names
       ARGS:
         - --enable-dtrace
         - --with-sysroot=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
