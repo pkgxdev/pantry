@@ -1,41 +1,26 @@
 distributable:
-  url: git+https://github.com/smallstep/cli
-  ref: v{{version}}
+  url: https://github.com/smallstep/cli/archive/refs/tags/{{version.tag}}.tar.gz
+  strip-components: 1
 
 versions:
-  github: smallstep/cli/tags
-  strip: /^v/
+  github: smallstep/cli
 
 provides:
   - bin/step
 
-
 build:
   dependencies:
-    go.dev: ^1.22
+    go.dev: '>=1.26'
   script:
-    go build $ARGS -ldflags="$LDFLAGS" ./cmd/step
+    - go build -trimpath -ldflags="$LDFLAGS" -o {{prefix}}/bin/step ./cmd/step
   env:
-    darwin/aarch64: {PLATFORM: darwin_arm64, GOARCH: arm64, GOOS: darwin}
-    darwin/x86-64:  {PLATFORM: darwin_amd64_v1, GOARCH: amd64, GOOS: darwin}
-    linux/aarch64:  {PLATFORM: linux_arm64, GOARCH: arm64, GOOS: linux}
-    linux/x86-64:   {PLATFORM: linux_amd64_v1, GOARCH: amd64, GOOS: linux}
-    COMMIT: $(git describe --always --abbrev=8 --dirty)
-    DATE: $(date -u +%FT%TZ)
-    ARGS:
-      - -trimpath
-      - -o={{prefix}}/bin/syft
-    linux:
-      ARGS:
-        - -buildmode=pie
+    CGO_ENABLED: 0
     LDFLAGS:
       - -s
       - -w
-      - -X main.version={{version}}
-      - -X main.gitCommit=${COMMIT}
-      - -X main.buildDate=${DATE}
-
+      - -X main.Version={{version}}
 
 test:
-  script:
-    - step version | grep -q {{version}}
+  - step version | grep {{version}}
+  - step certificate create pantry.test test.crt test.key --profile self-signed --subtle --no-password --insecure
+  - step certificate inspect test.crt --short | grep pantry.test
