@@ -20,10 +20,11 @@ versions:
   github: nmeum/android-tools
   # 35.0.x has an internal API mismatch: ZipWriter::FileEntry struct
   # missing last_mod_time / last_mod_date / crc32 / compressed_size /
-  # uncompressed_size fields that zip_writer.cc references. Pin to
-  # the 34.x line until upstream resolves it.
+  # uncompressed_size fields that zip_writer.cc references, and 36+/37
+  # trip over more of the vendored AOSP sources (vasprintf, libutils).
+  # Pin to the 34.x line until upstream resolves it.
   ignore:
-    - /^35\./
+    - /^(3[5-9]|[4-9]\d)\./
 
 platforms:
   - linux/x86-64
@@ -35,18 +36,9 @@ dependencies:
   libusb.info: '*'
   pcre.org/v2: '*'
   google.com/googletest: '*'    # provides gtest_prod.h required by libziparchive
-  # protobuf 35.0.0 and 25.x bottles were both built against
-  # abseil 20250127 (visible in unresolved symbol prefixes
-  # `absl::lts_20250127::*`).  Pantry's abseil now resolves to
-  # 20260107 by default — ABI-incompatible LTS bump.  Pin abseil to
-  # match what the protobuf bottle expects, so the final link
-  # resolves.  Drop once pantry rebuilds protobuf against the
-  # current abseil.
-  # Try exact patch version. `^20250127` resolves to .2.0 — but the
-  # protobuf bottle may have been built against an earlier abseil
-  # 20250127 patch where template instantiations of
-  # `LogMessage::operator<<` differ. Pin to .0.0 to test.
-  abseil.io: =20250127.0.0
+  # must be the abseil line protobuf was built against (its headers and
+  # libprotobuf.so use that LTS namespace)
+  abseil.io: ^20260526
   protobuf.dev: '*'
   github.com/google/brotli: '*'
   facebook.com/zstd: '*'
@@ -85,6 +77,12 @@ build:
           rm -f "$JSONPB.bak"
           echo "patched $JSONPB for protobuf 27+ compat"
         fi
+    # protobuf 36+'s descriptor.h includes absl/log/log.h, which defines LOG()
+    # and clobbers android-base's LOG() whenever a protobuf header lands after
+    # logging.h (`LOG(DEBUG)` then fails to expand). protobuf's headers only
+    # use the ABSL_-prefixed macros, so shadow that one header with an empty one.
+    - mkdir -p $SRCROOT/shim/absl/log
+    - touch $SRCROOT/shim/absl/log/log.h
     - cmake .. $ARGS
     - make --jobs {{ hw.concurrency }}
     - make install
@@ -144,7 +142,7 @@ build:
     # -fpermissive to demote the strerror_r mismatch to a warning;
     # the resulting CLI tools (adb, fastboot) only care that the
     # call returns "success-ish", not its precise return contract.
-    CXXFLAGS: -include cstdint -fpermissive
+    CXXFLAGS: -include cstdint -fpermissive -I$SRCROOT/shim
     linux:
       # libprotobuf.so in pantry is built with `--allow-shlib-undefined`
       # itself (see projects/protobuf.dev/package.yml — the FIXME about
@@ -185,5 +183,5 @@ test:
   # adb's version banner is "Android Debug Bridge version 1.0.41" — the
   # first line has no "adb" substring, so the old `head -1 | grep adb`
   # always failed. Match the actual banner instead.
-  - adb --version 2>&1 | grep -iq "android debug bridge"
-  - fastboot --version 2>&1 | grep -iq "fastboot"
+  - adb --version 2>&1 | grep -i "android debug bridge"
+  - fastboot --version 2>&1 | grep -i "fastboot"
