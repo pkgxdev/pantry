@@ -1,34 +1,48 @@
-# vendored
-# distributable:
-#   url: git+https://github.com/smallstep/certificates
-#   ref: v{{version}}
-
-warnings:
-  - vendored
+distributable:
+  url: https://github.com/smallstep/certificates/archive/refs/tags/{{version.tag}}.tar.gz
+  strip-components: 1
 
 versions:
-  github: smallstep/certificates/tags
-  strip: /^v/
+  github: smallstep/certificates
 
 provides:
   - bin/step-ca
 
 build:
   dependencies:
-    curl.se: '*'
-    gnu.org/tar: '*'
-  working-directory: ${{prefix}}/bin
+    go.dev: '>=1.26'
   script:
-    - curl -L "https://github.com/smallstep/certificates/releases/download/{{version.tag}}/step-ca_${PLATFORM}_${ARCH}.tar.gz" | tar zxf -
-    - mv step-ca_${PLATFORM}_${ARCH}/step-ca step-ca
-    - rm -rf step-ca_${PLATFORM}_${ARCH}
+    - go build -trimpath -ldflags="$LDFLAGS" -o {{prefix}}/bin/step-ca ./cmd/step-ca
   env:
     CGO_ENABLED: 0
-    darwin/aarch64: {PLATFORM: darwin, ARCH: arm64}
-    darwin/x86-64:  {PLATFORM: darwin, ARCH: amd64}
-    linux/aarch64:  {PLATFORM: linux, ARCH: arm64}
-    linux/x86-64:   {PLATFORM: linux, ARCH: amd64}
+    LDFLAGS:
+      - -s
+      - -w
+      - -X main.Version={{version}}
 
 test:
+  dependencies:
+    openssl.org: ^3
+    curl.se: '*'
   script:
-    - step-ca version | grep -q {{version}}
+    - step-ca version | grep {{version}}
+    # boot a throwaway CA from openssl-made certs and ask it for its health
+    - openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj "/CN=pantry root" -keyout root.key -out root.crt
+    - openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj "/CN=pantry intermediate" -addext "basicConstraints=critical,CA:TRUE,pathlen:0" -CA root.crt -CAkey root.key -keyout int.key -out int.crt
+    - run: cp $FIXTURE ca.json
+      fixture:
+        extname: json
+        content: |
+          {
+            "root": "root.crt",
+            "crt": "int.crt",
+            "key": "int.key",
+            "address": "127.0.0.1:9443",
+            "dnsNames": ["localhost"],
+            "authority": {"provisioners": [{"type": "ACME", "name": "acme"}]},
+            "db": {"type": "badgerv2", "dataSource": "db"}
+          }
+    - step-ca ca.json >ca.log 2>&1 &
+    - PID=$!
+    - curl --cacert root.crt --retry 30 --retry-delay 1 --retry-all-errors https://localhost:9443/health | grep ok
+    - kill $PID
