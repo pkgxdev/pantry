@@ -11,7 +11,11 @@ aliases: [protobuf]
 
 dependencies:
   zlib.net: ^1
-  abseil.io: "*" # match build version. lame, i know. but the bins get wrappers to automate.
+  # Same line as the build dependency below: libprotobuf.so and its headers use
+  # that LTS namespace, so a consumer resolving a newer abseil fails to link
+  # (or hides it behind --allow-shlib-undefined until runtime). Bump both
+  # together. The bins also get wrappers that find the right abseil themselves.
+  abseil.io: ^20260526
   pkgx.sh: ">=1" # for the shims
   linux:
     gnu.org/binutils: "*" # readelf
