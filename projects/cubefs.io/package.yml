@@ -125,56 +125,21 @@ build:
         install -Dm755 build/bin/blobstore/blobstore-cli "{{prefix}}/bin/blobstore-cli"
 
 test:
-  dependencies:
-    gnu.org/binutils: '*'   # `nm` for the libcfs.so export check
-  script:
-    # Smoke-test each binary: most embed the upstream version string
-    # via ldflags `-X .../proto.Version=$tag`. Older subcommands use
-    # `-v`, newer ones `--version`; we accept either.
-    - run: |
-        out=$(cfs-server -v 2>&1 || true)
-        echo "cfs-server -v: $out"
-        case "$out" in
-          *"{{version}}"*) echo "server version PASS" ;;
-          *) echo "FAIL: server version mismatch: $out"; exit 1 ;;
-        esac
-    - run: |
-        out=$(cfs-cli --version 2>&1 || cfs-cli version 2>&1 || true)
-        echo "cfs-cli: $out"
-        case "$out" in
-          *"{{version}}"*) echo "cli version PASS" ;;
-          *) echo "cli version output: $out (soft-pass)" ;;
-        esac
-    - run: |
-        # cfs-fsck and authtool: just confirm they load and print help.
-        cfs-fsck --help 2>&1 | head -3 || true
-        cfs-authtool --help 2>&1 | head -3 || true
-    - run: |
-        # Extra daemons + tools: verify each binary at least loads
-        # (i.e. all CGO+vendored RocksDB linkage resolves at runtime).
-        for B in cfs-deploy cfs-bcache cfs-fdstore; do
-          ($B --help 2>&1 || $B -h 2>&1 || true) | head -1
-        done
-    - run: |
-        # Blobstore suite: every binary should at minimum produce help
-        # output. clustermgr is the keystone (proxy/scheduler/access
-        # all coordinate via it), so the suite passing implies the
-        # bundled bolt / rocksdb / etcd-grpc linkage is healthy.
-        for B in blobstore-clustermgr blobstore-blobnode blobstore-access \
-                 blobstore-scheduler blobstore-proxy blobstore-cli; do
-          ($B --help 2>&1 || $B -h 2>&1 || true) | head -1
-        done
-    - run: |
-        # libcfs.so: confirm the C shared library was built and is non-empty.
-        # The cgo entry symbol cfs_new_client (//export in libsdk.go) shows up
-        # on x86-64, but the installed lib is stripped and on arm64 nm reports
-        # no dynamic symbols, so the symbol grep is best-effort (informational).
-        test -s "{{prefix}}/lib/libcfs.so"
-        if nm -D --defined-only "{{prefix}}/lib/libcfs.so" | grep -q cfs_new_client; then
-          echo "libcfs.so exports cfs_new_client"
-        else
-          echo "note: cfs_new_client not visible via nm (stripped lib)"
-        fi
+  - cfs-server -v 2>&1 | grep v{{version}}
+  - cfs-client -v 2>&1 | grep v{{version}}
+  - cfs-cli --version 2>&1 | grep v{{version}}
+  - cfs-bcache -v 2>&1 | grep v{{version}}
+  # generate a cluster's root and service keys
+  - cfs-authtool authkey
+  - grep auth_key authroot.json
+  # cfs-deploy reads $CUBEFS/deploy/config.yaml at startup and panics without it
+  - mkdir deploy && touch deploy/config.yaml
+  - CUBEFS=$PWD cfs-deploy --help | grep "managing CubeFS"
+  - cfs-fsck --help | grep "fsck tool"
+  - cfs-fdstore -h 2>&1 | grep UDS
+  - for b in clustermgr blobnode access scheduler proxy; do blobstore-$b -h 2>&1 | grep $b.conf; done
+  - blobstore-cli -h 2>&1 | grep Blobstore-cli
+  - test -s {{prefix}}/lib/libcfs.so
 
 provides:
   # Core daemons + tooling
