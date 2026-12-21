@@ -8,10 +8,20 @@ provides:
 versions:
   github: Peltoche/lsd/tags
 
+dependencies:
+  libgit2.org: ~1.7
+
 build:
   dependencies:
-    rust-lang.org: ">=1.60"
-    rust-lang.org/cargo: "*"
-  script: cargo install --path . --root {{prefix}}
+    rust-lang.org: '>=1.60'
+    rust-lang.org/cargo: '*'
+    github.com/mikefarah/yq: '>=4' # safe-edit toml version field
+  script:
+    # this was missed in 1.1.0, 1.1.2
+    - yq -i '.package.version = "{{version}}"' Cargo.toml
+    - cargo install --path . --root {{prefix}}
 
-test: test "$(lsd --oneline)" = "xyz.tea.test.sh"
+test:
+  - test "$(lsd --version)" = "lsd {{version}}"
+  - touch testfile
+  - test "$(lsd --oneline)" = "testfile"

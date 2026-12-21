@@ -1,0 +1,30 @@
+distributable:
+  url: https://github.com/sayanarijit/xplr/archive/refs/tags/{{ version.tag }}.tar.gz
+  strip-components: 1
+
+provides:
+  - bin/xplr
+
+versions:
+  github: sayanarijit/xplr
+
+build:
+  dependencies:
+    rust-lang.org: '>=1.56'
+    rust-lang.org/cargo: '*'
+    linux/aarch64:
+      crates.io/edikt: '*'
+  script:
+    # .cargo/config.toml pins a cross-compiler linker for this target
+    # (-C linker=aarch64-linux-gnu-gcc), which does not exist here; we used to
+    # fake it with a clang symlink on PATH. Drop the pin and let cargo use the
+    # default linker instead. Only the linker flag goes: -rdynamic is the
+    # reason the file exists (upstream issue #309) and is preserved.
+    - run: edikt -i '.target."aarch64-unknown-linux-gnu".rustflags = ["-C", "link-args=-rdynamic"]' config.toml
+      working-directory: .cargo
+      if: linux/aarch64
+    - cargo install --path . --root {{prefix}}
+
+test:
+  - xplr --help
+  - test "$(xplr --version)" = "xplr {{version}}"

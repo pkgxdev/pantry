@@ -14,7 +14,6 @@ versions:
 
 provides:
   - bin/ffmpeg
-  - bin/ffplay
   - bin/ffprobe
 
 dependencies:
@@ -22,12 +21,22 @@ dependencies:
   libsdl.org: ^2
   freetype.org: ^2
   harfbuzz.org: ^8
+  videolan.org/x264: ^0.164
+  videolan.org/x265: ^3
+  webmproject.org/libvpx: ~1.14 # libvpx abi changes in 1.15
+  opus-codec.org: ^1
+  google.com/webp: ^1
 
 build:
   dependencies:
     x86-64:
       nasm.us: 2
   script:
+    # not available in all versions
+    - run: |
+        if grep -q -- --enable-libharfbuzz configure; then
+          ARGS="$ARGS --enable-libharfbuzz"
+        fi
     - ./configure $ARGS
     - make --jobs {{hw.concurrency}}
     - make install
@@ -35,13 +44,21 @@ build:
     ARGS:
       - --prefix="{{prefix}}"
       - --enable-libfreetype
-      - --enable-libharfbuzz
       - --enable-libmp3lame
+      - --enable-shared
+      - --enable-libx264
+      - --enable-gpl # required for x264
+      - --enable-libx265
+      - --enable-libvpx
+      - --enable-libopus
+      - --enable-libwebp
+    CFLAGS:
+      - -Wno-incompatible-function-pointer-types
 
 test:
   dependencies:
-    gnu.org/wget: "*"
-    info-zip.org/unzip: "*"
+    gnu.org/wget: '*'
+    info-zip.org/unzip: '*'
   script:
     - wget --content-disposition https://github.com/googlefonts/RobotoMono/raw/main/fonts/ttf/RobotoMono-Regular.ttf
     - ffmpeg -filter_complex testsrc=rate=1:duration=1,drawtext=fontfile=RobotoMono-Regular.ttf:text=hello out.mp4

@@ -11,19 +11,20 @@ versions:
 
 dependencies:
   x.org/xcb: ^1
-  x.org/protocol: '*'
+  x.org/protocol: "*"
 
 build:
   dependencies:
     freedesktop.org/pkg-config: ~0.29
-    x.org/util-macros: '*'
+    x.org/util-macros: "*"
     x.org/xtrans: ^1
-    gnu.org/sed: '*' # or build fails on macOS
-  script: |
-    ./configure $ARGS
-    make --jobs {{ hw.concurrency }} install
+    gnu.org/sed: "*" # or build fails on macOS
+  script:
+    - ./configure $ARGS
+    - make --jobs {{ hw.concurrency }} install
   env:
     SHELF: ${{pkgx.prefix}}/x.org
+    CFLAGS: $CFLAGS -std=gnu17 # xtrans 1.4.0 uses K&R-style declarations; clang 23 defaults to C23
     ARGS:
       - --prefix="{{prefix}}"
       - --sysconfdir="$SHELF"/etc

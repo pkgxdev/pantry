@@ -1,0 +1,39 @@
+distributable:
+  url: https://github.com/shshemi/tabiew/archive/refs/tags/{{ version.tag }}.tar.gz
+  strip-components: 1
+
+provides:
+  - bin/tw
+
+versions:
+  github: shshemi/tabiew
+
+dependencies:
+  linux:
+    openssl.org: "*"
+
+build:
+  dependencies:
+    rust-lang.org/rustup: "*"
+    github.com/mikefarah/yq: ">=4" # safe-edit toml version field
+  script:
+    # missed version bump
+    - yq -i '.package.version = "{{ version }}"' Cargo.toml
+    # requires nightly as of 0.10.0 for a polars feature
+    - run:
+        - CHAIN=nightly
+        - POLARS="--features 'polars/nightly'"
+      if: <0.12
+    # switched to stable in 0.12.0
+    - run: CHAIN=stable
+      if: ">=0.12"
+    - run:
+        - ln -sf {{deps.rust-lang.org/rustup.prefix}}/bin/rustup .
+        - rustup default $CHAIN
+        - ln -sf $HOME/.rustup/toolchains/*/bin/* .
+      working-directory: $HOME/.cargo/bin
+    - cargo install --locked --path . --root {{prefix}} $POLARS
+  env:
+    PATH: $HOME/.cargo/bin:$PATH
+
+test: test "$(tw --version)" = "tabiew {{ version }}"

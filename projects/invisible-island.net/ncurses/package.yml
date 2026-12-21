@@ -3,12 +3,13 @@ distributable:
   strip-components: 1
 
 versions:
-  github: mirror/ncurses/tags
-  strip: /v/
+  url: https://ftp.gnu.org/gnu/ncurses/
+  match: /ncurses-\d+(\.\d+)+.tar.gz/
+  strip:
+    - /ncurses-/
+    - /.tar.gz/
 
 build:
-  dependencies:
-    freedesktop.org/pkg-config: ^0.29
   script:
     #FIXME because our build infra is recursive
     - |
@@ -16,10 +17,9 @@ build:
         rm -rf {{prefix}}/include
       fi
 
-    - |
-      mkdir -p $PCDIR
-      ./configure $ARGS
-      make --jobs {{ hw.concurrency }} install
+    - mkdir -p $PCDIR
+    - ./configure $ARGS
+    - make --jobs {{ hw.concurrency }} install
 
     # fix up symlinks
     - run: |
@@ -32,35 +32,33 @@ build:
       working-directory: ${{prefix}}/lib
 
     # things often expect either no namespace or namespace
-    - run: |
-        mv ncursesw/* .
-        rmdir ncursesw
-        ln -sf . ncursesw
+    - run:
+        - mv ncursesw/* .
+        - rmdir ncursesw
+        - ln -sf . ncursesw
       working-directory: ${{prefix}}/include
 
     # fix hardcoded paths
-    - |
-      sed -i.bak 's|{{prefix}}|\${pcfiledir}/../..|g' {{prefix}}/lib/pkgconfig/*.pc
-      rm {{prefix}}/lib/pkgconfig/*.bak
+    - sed -i 's|{{prefix}}|\${pcfiledir}/../..|g' {{prefix}}/lib/pkgconfig/*.pc
+    - sed -i 's|{{prefix}}|\$(dirname "\$0")/..|g' {{prefix}}/bin/ncursesw{{version.major}}-config
 
-      sed -i.bak 's|{{prefix}}|\$(dirname "\$0")/..|g' {{prefix}}/bin/ncursesw{{version.major}}-config
-      rm {{prefix}}/bin/ncursesw{{version.major}}-config.bak
-
-    # libtermcap and libtinfo are provided by ncurses and have the
-    # same api. Help some older packages to find these dependencies.
-    # https://bugs.centos.org/view.php?id=11423
-    # https://bugs.launchpad.net/ubuntu/+source/ncurses/+bug/259139
-    - run: |
-        ln -s libncurses.so libtermcap.so
-        ln -s libncursesw.so libtinfow.so
-        ln -s libncurses.so libtinfo.so
+    - run:
+        # libtermcap is provided by ncurses and has the
+        # same api. Help some older packages to find this dependencies.
+        - ln -s libncurses.so libtermcap.so
         # ghc needs to find libtinfo.so.5, which is built from v6 on ubuntu 18.04...
-        ln -s libncurses.so libtinfo.so.5
-        ln -s libncurses.so libtinfo.so.{{version.major}}
-        ln -s libncursesw.so libtinfow.so.5
-        ln -s libncursesw.so libtinfow.so.{{version.major}}
+        - ln -s libtinfo.so libtinfo.so.5
+        - ln -s libtinfow.so libtinfo.so
+        - ln -s libtinfow.so libtinfow.so.5
       working-directory: ${{prefix}}/lib
       if: linux
+
+    # some older software, like tmate, wants `ncurses.pc`
+    - run: ln -s ncursesw.pc ncurses.pc
+      working-directory: ${{prefix}}/lib/pkgconfig
+    - run: ln -s tinfow.pc tinfo.pc
+      if: linux
+      working-directory: ${{prefix}}/lib/pkgconfig
 
   env:
     PCDIR: ${{prefix}}/lib/pkgconfig
@@ -74,6 +72,10 @@ build:
       - --with-gpm=no
       - --without-ada
       - --with-pkg-config-libdir=$PCDIR
+    linux:
+      ARGS:
+        - --with-termlib
+        - --enable-symlinks
 
 runtime:
   env:
@@ -85,11 +87,16 @@ test:
     github.com/tmux/tmux: ^3
     freedesktop.org/pkg-config: ^0.29
   script:
-    - |
-      ncursesw6-config --version | grep {{version.marketing}}
-      ncursesw6-config --terminfo-dirs | grep '{{prefix}}'
-      pkg-config --modversion ncursesw | grep {{version.marketing}}
-      pkg-config --libs ncursesw | grep '{{prefix}}'
+    - ncursesw6-config --version | grep {{version.marketing}}
+    - ncursesw6-config --terminfo-dirs | grep '{{prefix}}'
+    - pkg-config --modversion ncursesw | grep {{version.marketing}}
+    - pkg-config --libs ncursesw | grep '{{prefix}}'
+
+    # verify tinfo.pc symlink exists on linux
+    - run: test -L {{prefix}}/lib/pkgconfig/tinfo.pc
+      if: linux
+    - run: pkg-config --modversion tinfo | grep {{version.marketing}}
+      if: linux
 
     # https://github.com/pkgxdev/pantry/issues/1658
     - tmux -c ls

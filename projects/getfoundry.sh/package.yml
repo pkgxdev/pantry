@@ -1,19 +1,14 @@
 distributable:
-  # FIXME: foundry has releases named "Nightly (YYYY-MM-DD)"
-  # but their tags are "nightly-<sha>".
-  url: https://github.com/foundry-rs/foundry/archive/refs/tags/nightly-54b369564937f5f5d4f2525622e8b9808b1645f6.tar.gz
-  strip-components: 1
+  url: git+https://github.com/foundry-rs/foundry
+  ref: ${{version.tag}}
+
 versions:
-  # FIXME: we should use this, which will get us calver,
-  # but the tags are just "nightly-<sha>".
-  # github: foundry-rs/foundry/releases
-  # strip:
-  #   - /^Nightly \(/
-  #   - /\)$/
-  - 2023.12.07
+  github: foundry-rs/foundry
 
 dependencies:
   git-scm.org: ^2
+  linux:
+    gnu.org/libiconv: "*"
 
 build:
   dependencies:
@@ -32,9 +27,11 @@ build:
   env:
     ARGS:
       - --root "{{prefix}}"
-      - --profile local
+      - --profile release
       - --force
       - --locked
+    linux:
+      RUSTFLAGS: -l iconv
 
 provides:
   - bin/forge
@@ -47,10 +44,11 @@ test:
     # forge uses git which has minimum config requirements.
     - |
       git init
-      git config user.email "hello@tea.xyz"
-      git config user.name "teapot"
+      git config user.email "hello@pkgx.dev"
+      git config user.name "pkgx"
     # And forge init requires a clean git repo.
     - |
+      touch README.md
       git add -A
       git commit -m "Initial commit"
     - forge init hello_foundry

@@ -8,26 +8,31 @@ versions:
 
 provides:
   - bin/lld
+  - bin/lldb
   - bin/clang
   - bin/clang++
+  - bin/clangd
   - bin/cc
   - bin/c++
   - bin/cpp
-  - bin/ar
-  - bin/as
   - bin/nm
   - bin/objcopy
   - bin/ranlib
   - bin/readelf
   - bin/strings
   - bin/strip
+  - bin/llvm-profdata
+  - bin/llvm-cov
 
 dependencies:
   zlib.net: 1
+  facebook.com/zstd: '*' # requested in #10856
 
 build:
   dependencies:
-    cmake.org: 3
+    # doesn't seem to install a bunch of the libs
+    # with cmake 3.29
+    cmake.org: '>=3<3.29'
     ninja-build.org: 1
     python.org: '>=3<3.12'
     crates.io/semverator: '*'
@@ -36,12 +41,13 @@ build:
     # Building compiler-rt on darwin+aarch64 fails for versions less than
     # 14 with the below configuration. FIXME if possible, of course.
     - run: |
+        RUNTIMES="-DLLVM_ENABLE_RUNTIMES='compiler-rt'"
         if test "{{hw.platform}}" = "linux"; then
-          ARGS="$ARGS -DLLVM_ENABLE_RUNTIMES='compiler-rt'"
+          ARGS="$ARGS $RUNTIMES"
         elif semverator satisfies '>=14' {{version}}; then
-          ARGS="$ARGS -DLLVM_ENABLE_RUNTIMES='compiler-rt'"
+          ARGS="$ARGS $RUNTIMES"
         elif test "{{hw.arch}}" = "x86-64" && semverator satisfies '>=14' {{version}}; then
-          ARGS="$ARGS -DLLVM_ENABLE_RUNTIMES='compiler-rt'"
+          ARGS="$ARGS $RUNTIMES"
         fi
       # if: linux || >=14 || (x86-64 && >=13)  ## Brewkit can't do this. Yet.
     - cmake ../llvm -G Ninja $ARGS
@@ -51,14 +57,27 @@ build:
     # other tools simply expect these symlinks and often fail without them
     # NOTE forcing symlinks because we build with ourselves and sometimes that
     # means we're building with the exact same version FIXME
-    - run: |
-        ln -sf clang cc
-        ln -sf clang++ c++
-        ln -sf clang-cpp cpp
-        for x in ar as nm objcopy ranlib readelf strings strip; do
-          ln -sf llvm-$x $x
-        done
+    - run:
+        - ln -sf clang cc
+        - ln -sf clang++ c++
+        - ln -sf clang-cpp cpp
+        # omitting ar and as as these often mess up gnu.org/gcc builds
+        - |
+          for x in nm objcopy ranlib readelf strings strip; do
+            ln -sf llvm-$x $x
+          done
       working-directory: ${{prefix}}/bin
+
+    # move linux libs into /lib
+    - run: |
+        TARGET="$(find . -maxdepth 1 -type d -name \*-unknown-linux-gnu)"
+        if test -n "$TARGET"; then
+          mv "$TARGET"/* .
+          rmdir "$TARGET"
+          ln -s . "$TARGET"
+        fi
+      working-directory: ${{prefix}}/lib
+      if: linux
 
   receipt:
     - LLVMConfig.cmake
@@ -66,7 +85,7 @@ build:
     ARGS:
       - -DCMAKE_INSTALL_PREFIX="{{ prefix }}"
       - -DCMAKE_BUILD_TYPE=Release
-      - -DLLVM_ENABLE_PROJECTS='lld;clang'
+      - -DLLVM_ENABLE_PROJECTS='lld;lldb;clang;clang-tools-extra'
       - -DLLVM_INCLUDE_DOCS=OFF
       - -DLLVM_INCLUDE_TESTS=OFF
       - -DLLVM_ENABLE_RTTI=ON
@@ -87,6 +106,9 @@ build:
         #FIXME this is no good for systems with only Xcode installed
         #NOTE how do Apple make their LLVM find both? we want the same trick
         - -DDEFAULT_SYSROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+        - -DLLVM_BUILD_LLVM_C_DYLIB=ON
+        - -DLLVM_ENABLE_LIBCXX=ON
+        - -DLIBCXX_HAS_ATOMIC_LIB=ON
     linux/x86-64:
       ARGS:
         # required to build something that works on linux/x86-64
@@ -114,16 +136,18 @@ test:
     crates.io/semverator: '*'
   script:
     # Building compiler-rt on darwin+aarch64 fails for versions less than
-    # 14 with the below configuration. FIXME if possible, of course.
+    # 14 with the below configuration
+    # FIXME if possible, of course.
     - run: |
         if test "{{hw.platform}}" = "linux"; then
           ARGS="$ARGS -fsanitize=address,undefined"
-        elif semverator satisfies '>=14' {{version}}; then
+        elif test "{{hw.arch}}" = "x86_64" && semverator satisfies '>=13' {{version}}; then
           ARGS="$ARGS -fsanitize=address,undefined"
-        elif test "{{hw.arch}}" = "x86-64" && semverator satisfies '>=14' {{version}}; then
+        elif semverator satisfies '>=14' {{version}}; then
           ARGS="$ARGS -fsanitize=address,undefined"
         fi
       # if: linux || >=14 || (x86-64 && >=13)  ## Brewkit can't do this. Yet.
+
     - mv $FIXTURE $FIXTURE.c
     - clang $ARGS $FIXTURE.c
     - ./a.out

@@ -8,18 +8,84 @@ versions:
   github: opentensor/bittensor
 
 dependencies:
-  pkgx.sh: ^1
+  pkgx.sh: ">=1"
+  openssl.org: ^1.1
+
+runtime:
+  env:
+    PYTHONPATH: "{{prefix}}/lib/python{{deps.python.org.version.major}}/site-packages:$PYTHONPATH"
 
 build:
   dependencies:
     python.org: ~3.11
+    # bittensor_wallet on 8.1+
+    cmake.org: 3
+    rust-lang.org: ">=1.56"
+    rust-lang.org/cargo: "*"
   script:
-    - bkpyvenv stage {{prefix}} {{version}}
-    - ${{prefix}}/venv/bin/pip install .
-    - bkpyvenv seal {{prefix}} btcli
+    - run:
+        - bkpyvenv stage {{prefix}} {{version}}
+        - ${{prefix}}/venv/bin/pip install .
+        - bkpyvenv seal {{prefix}} btcli
+      if: <8
+    # bad headerpad on macOS causing build failures
+    - run: python -m pip install --no-deps --force-reinstall --no-cache-dir -v --no-binary bittensor_drand,bittensor_wallet --prefix={{prefix}} bittensor_drand bittensor_wallet
+      if: ">=10"
+    - run:
+        - pip install . --prefix={{prefix}} --no-build-isolation
+        # bad links to /opt/homebrew on darwin, aarch64 support on linux
+        - python -m pip install --no-deps --force-reinstall --no-cache-dir -v --no-binary bittensor_wallet --prefix={{prefix}} bittensor_wallet
+        - ln -s python{{deps.python.org.version.marketing}} {{prefix}}/lib/python{{deps.python.org.version.major}}
+      if: ">=8"
+    # Library not loaded: /usr/local/opt/openssl@3/lib/libssl.3.dylib
+    # No such file or directory @ dir_initialize - /opt/homebrew/opt/openssl@3/lib (Errno::ENOENT)
+    - run: |
+        if test "{{hw.platform}}" = "darwin"; then
+          pkgx +openssl.org^3
+          cp -a {{pkgx.prefix}}/openssl.org/v3/lib/* {{prefix}}/lib/
+          otool -l bittensor_wallet/bittensor_wallet.cpython-311-darwin.so | grep -C5 openssl || true
+          install_name_tool -change ${HOMEBREW_PREFIX}/opt/openssl@3/lib/libssl.3.dylib {{prefix}}/lib/libssl.3.dylib bittensor_wallet/bittensor_wallet.cpython-311-darwin.so
+          install_name_tool -change ${HOMEBREW_PREFIX}/opt/openssl@3/lib/libcrypto.3.dylib {{prefix}}/lib/libcrypto.3.dylib bittensor_wallet/bittensor_wallet.cpython-311-darwin.so
+          otool -l bittensor_wallet/bittensor_wallet.cpython-311-darwin.so | grep -C5 openssl || true
+        fi
+      working-directory: "{{prefix}}/lib/python{{deps.python.org.version.marketing}}/site-packages"
+      if: ">=10"
+  env:
+    darwin:
+      LDFLAGS: $LDFLAGS -Wl,-headerpad_max_install_names
+      OPENSSL_STATIC: "1"
+      # for fix-machos.rb
+      RUSTFLAGS: -C link-args=-headerpad_max_install_names
+    darwin/x86-64:
+      HOMEBREW_PREFIX: /usr/local
+    darwin/aarch64:
+      HOMEBREW_PREFIX: /opt/homebrew
 
 test:
-  btcli --help | grep {{version}}
-
-provides:
-  - bin/btcli
+  dependencies:
+    python.org: ~3.11
+  script:
+    # conda's numpy doesn't seem to be compatible with macOS 12's Accellerate.framework
+    # no point in holding it out just for that, though
+    # dlopen(/Users/runner/.pkgx/bittensor.com/v7.3.0/venv/lib/python3.11/site-package
+    # s/numpy/_core/_multiarray_umath.cpython-311-darwin.so, 0x0002): Symbol not
+    # found: (_cblas_caxpy$NEWLAPACK$ILP64)
+    #   Referenced from:
+    # '/Users/runner/.pkgx/bittensor.com/v7.3.0/venv/lib/python3.11/site-packages/nump
+    # y/_core/_multiarray_umath.cpython-311-darwin.so'
+    #   Expected in:
+    # '/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate'
+    - run: |
+        if test "$(sw_vers -productVersion | cut -d . -f 1)" -lt 13; then
+          exit 0
+        fi
+      if: darwin
+    - run: btcli --help | grep {{version}}
+      if: <8
+    - run: test "$(python -c 'import bittensor; print(bittensor.__version__)')" = "{{version}}"
+      if: ">=8<10"
+    - run: test "$(python -c 'import importlib.metadata; print(importlib.metadata.version("bittensor"))')" = "{{version}}"
+      if: ">=10"
+# removed in v8
+# provides:
+#   - bin/btcli

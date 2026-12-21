@@ -1,17 +1,16 @@
 distributable:
-  url: https://github.com/ggerganov/llama.cpp/archive/refs/tags/b{{version.raw}}.tar.gz
+  url: https://github.com/ggerganov/llama.cpp/archive/refs/tags/{{version.tag}}.tar.gz
   strip-components: 1
 
 versions:
   github: ggerganov/llama.cpp/tags
-  strip: /^b/
 
 display-name: LLaMA.cpp
 
 provides:
+  - bin/llama-cli
   - bin/llama.cpp
-  # NOTE! we do not “provide” convert.py. ∵ it’s too generic
-  # do `tea +github.com∕ggerganov∕llama.cpp convert.py`
+  - bin/convert.py
 
 platforms:
   - linux
@@ -19,50 +18,159 @@ platforms:
   # Illegal instruction: 4 on darwin/x86-64
 
 dependencies:
-  pkgx.sh: ^1
+  pkgx.sh: ">=1"
+  curl.se: 8 # libcurl, since b5064
+  linux:
+    gnu.org/gcc/libstdcxx: 14 # clang doesn't provide omp.h, and we need libstdc++
+    gnu.org/gcc: 14 # needs libgomp.so.1
 
 build:
   dependencies:
-    gnu.org/coreutils: '*'
-    git-scm.org: '*'
-    curl.se: '*'
+    gnu.org/coreutils: "*"
+    git-scm.org: "*"
     python.org: ~3.11
+    cmake.org: 3
+    linux/aarch64:
+      kernel.org/linux-headers: "*" # hwcap.h
   env:
     VIRTUAL_ENV: ${{prefix}}/venv
-    CC: clang
-    CXX: clang++
-    LD: clang
+    linux/x86-64:
+      CMAKE_ARGS:
+        - -DGGML_NATIVE=OFF
+        - -DGGML_BACKEND_DL=ON
+        - -DGGML_CPU_ALL_VARIANTS=ON
+        - -DCMAKE_EXE_LINKER_FLAGS=-lpthread # test-backend-ops: DSO missing from command line
+    linux/aarch64:
+      CMAKE_ARGS:
+        - -DCMAKE_EXE_LINKER_FLAGS=-lpthread
   script:
     # segfaults on some GHA runners
-    - run: |
-        sed -i.bak -e's/\(MK_.* -march=native -mtune=native\)/#\1/g' Makefile
-        rm Makefile.bak
+    - run: sed -i -e's/\(MK_.* -march=native -mtune=native\)/#\1/g' Makefile
       if: linux/x86-64
 
     # this commit breaks linux/aarch64 - fixed in 1732
     - run: curl -LSs 'https://github.com/ggerganov/llama.cpp/pull/4630/commits/42f5246effafddcf87d67656b58e95030f4bc454.patch' | patch -p1 -R
-      if: '>=1705<1732'
+      if: ">=1705<1732"
+    # -mcpu=native doesn't work on our docker builders
+    - run: sed -i -e's/-mcpu=native/-mcpu=generic/g' CMakeLists.txt
+      working-directory: ggml/src/ggml-cpu
+      if: linux/aarch64
 
-    - make --jobs {{hw.concurrency}}
+    - run: sed -i -f $PROP ggml.c
+      if: linux/aarch64
+      working-directory: ggml/src
+      prop: |
+        /#include <syscall.h>/a\
+        // missing include for linux/aarch64 -- HWCAP2_I8MM\\
+        #include <asm/hwcap.h>
+
+    # our docker builders are debian:buster (glibc 2.28) and
+    # posix_spawn_file_actions_addchdir_np arrived in glibc 2.29.
+    # only reachable via an MCP stdio server config that sets `cwd`.
+    # vendored since 10141, so `test -f` doubles as the version guard
+    - run: |
+        if test -f subprocess.h; then
+          sed -i -f $PROP subprocess.h
+        fi
+      working-directory: vendor/sheredom
+      if: linux
+      prop: |
+        s|.*posix_spawn_file_actions_addchdir_np(&actions, process_cwd);|#if defined(__GLIBC__) \&\& (__GLIBC__ * 1000 + __GLIBC_MINOR__ < 2029)\n    posix_error = ENOSYS;\n#else\n&\n#endif|
+
+    - run: make --jobs {{hw.concurrency}}
+      if: <4242
+    # *** The Makefile build is deprecated. Use the CMake build instead.
+    # For more details, see https://github.com/ggerganov/llama.cpp/blob/master/docs/build.md.
+    # Stop.
+    - run:
+        - cmake -B build $CMAKE_ARGS
+        - cmake --build build --config Release
+        - cmake --install build --prefix {{prefix}}
+      if: ">=4242"
+
+    # https://github.com/ggerganov/llama.cpp/blob/master/examples/deprecation-warning/README.md
+    - |
+      if test -f llama-cli; then
+        install -D llama-cli {{prefix}}/bin/llama-cli
+        # legacy name
+        ln -s llama-cli {{prefix}}/bin/llama.cpp
+      elif test -f main; then
+        install -D main {{prefix}}/bin/llama.cpp
+        # new name
+        ln -s llama.cpp {{prefix}}/bin/llama-cli
+      elif test -f {{prefix}}/bin/llama-cli; then
+        ln -s llama-cli {{prefix}}/bin/llama.cpp
+      else
+        echo "No binary found"
+        exit 1
+      fi
+
+    - install -D props/entrypoint.sh {{prefix}}/entrypoint.sh
 
     - |
-      install -D main {{prefix}}/bin/llama.cpp
-      install -D props/entrypoint.sh {{prefix}}/entrypoint.sh
-      install -D ggml-metal.metal {{prefix}}/bin/ggml-metal.metal
+      if test -f ggml-metal.metal; then
+        install -D ggml-metal.metal {{prefix}}/bin/ggml-metal.metal
+      elif test -f ggml/src/ggml-metal.metal; then
+        install -D ggml/src/ggml-metal.metal {{prefix}}/bin/ggml-metal.metal
+      elif test -f ggml/src/ggml-metal/ggml-metal.metal; then
+        install -D ggml/src/ggml-metal/ggml-metal.metal {{prefix}}/bin/ggml-metal.metal
+      elif test -d ggml/src/ggml-metal/kernels; then
+        # since 10630 the monolithic shader is split into
+        # ggml/src/ggml-metal/kernels/*.metal and compiled into the binary --
+        # GGML_METAL_EMBED_LIBRARY defaults to GGML_METAL (ON for darwin), and
+        # the build logs "Generate embedded Metal library for <kernel>". There
+        # is no longer a shader file to ship alongside llama-cli.
+        echo "metal shaders are embedded in the binary; nothing to install"
+      else
+        echo "No metal shaders found in any known layout"
+        exit 1
+      fi
+
+    - run:
+        - mkdir -p {{prefix}}/share
+        - mv prompts {{prefix}}/share
+      if: <4242
 
     - |
-      mkdir -p {{prefix}}/share
-      mv prompts {{prefix}}/share
+      if test -f convert.py; then
+        install -D convert.py $VIRTUAL_ENV/bin/convert.py
+      elif test -f examples/convert-legacy-llama.py; then
+        install -D examples/convert-legacy-llama.py $VIRTUAL_ENV/bin/convert.py
+      elif test -f examples/convert_legacy_llama.py; then
+        install -D examples/convert_legacy_llama.py $VIRTUAL_ENV/bin/convert.py
+      else
+        echo "No convert.py found"
+        false
+      fi
 
-    - install -D convert.py $VIRTUAL_ENV/bin/convert.py
+    - bkpyvenv stage {{prefix}} {{version}}
+    - $VIRTUAL_ENV/bin/pip install -r requirements.txt
+    - bkpyvenv seal {{prefix}} convert.py
+    # match the other binaries' shebangs
+    - run:
+        - SHEBANG=$(head -n1 tqdm)
+        - sed -i "1s|^.*$|#!$SHEBANG|" convert.py
+      working-directory: ${{prefix}}/venv/bin
 
-    - |
-      bkpyvenv stage {{prefix}} {{version}}
-      $VIRTUAL_ENV/bin/pip install -r requirements.txt
-      bkpyvenv seal {{prefix}} convert.py
+    # GGML_BACKEND_DL splits the CPU code into dlopened libggml-cpu-*.so variants,
+    # installed to lib/. The loader searches GGML_BACKEND_DIR (a compile-time
+    # literal, so not relocatable for us) and then the executable's own directory,
+    # resolved at runtime via readlink("/proc/self/exe"). Link the variants beside
+    # the binary: discovery stays purely runtime-relative and survives any prefix.
+    - run: ln -s ../lib/libggml-cpu-*.so .
+      working-directory: ${{prefix}}/bin
+      if: linux/x86-64
 
 test:
-  '{{prefix}}/bin/llama.cpp --help'
+  # broke in v2453
+  - run: llama.cpp --help
+    if: <2453
+  - run: llama.cpp --version
+    if: ">=2453<3368"
+  # llama.cpp deprecated in v3368
+  - run: llama-cli --version
+    if: ">=3368"
   # ^^ testing more than this requires downloading the models 😬
+  - llama-cli --list-devices
 
 entrypoint: ./entrypoint.sh

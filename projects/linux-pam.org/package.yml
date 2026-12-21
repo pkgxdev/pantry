@@ -1,19 +1,24 @@
 distributable:
   url: https://github.com/linux-pam/linux-pam/releases/download/v{{version}}/Linux-PAM-{{version}}.tar.xz
   strip-components: 1
+
 versions:
   github: linux-pam/linux-pam
+
 platforms:
   - linux
+
 dependencies:
-  github.com/thkukuk/libnsl: '*'
-  sourceforge.net/libtirpc: '*'
-  github.com/besser82/libxcrypt: '*'
+  github.com/thkukuk/libnsl: "*"
+  sourceforge.net/libtirpc: "*"
+  github.com/besser82/libxcrypt: "*"
+
 build:
   dependencies:
-    freedesktop.org/pkg-config: '*'
-    gnu.org/gcc: '*'
-    gnu.org/make: '*'
+    gnu.org/gcc: "*"
+    gnu.org/make: "*"
+    mesonbuild.com: "*" # since 1.7.0
+    ninja-build.org: "*" # since 1.7.0
   script:
     # 1.6.0 is missing an include
     - run: |
@@ -22,13 +27,19 @@ build:
         ' pam_namespace.c
       working-directory: modules/pam_namespace
       if: =1.6.0
-    - ./configure $CONFIGURE_ARGS
-    - make --jobs {{ hw.concurrency }}
-    - make --jobs {{ hw.concurrency }} install
-    - run: |
-        sed -i.bak "s|{{prefix}}|\$(dirname \$0)/..|g" pam_namespace_helper
-        rm *.bak
-      working-directory: '{{prefix}}/sbin'
+    - run:
+        - ./configure $CONFIGURE_ARGS
+        - make --jobs {{ hw.concurrency }}
+        - make --jobs {{ hw.concurrency }} install
+      if: <1.7.0
+
+    - run:
+        - meson setup build $MESON_ARGS
+        - meson compile -C build --verbose
+        - meson install -C build
+      if: ">=1.7.0"
+    - run: sed -i "s|{{prefix}}|\$(dirname \$0)/..|g" pam_namespace_helper
+      working-directory: "{{prefix}}/sbin"
   env:
     CONFIGURE_ARGS:
       - --disable-debug
@@ -43,16 +54,28 @@ build:
       - --enable-securedir={{prefix}}/lib/security
       - --sysconfdir={{prefix}}/etc
       - --with-xml-catalog={{prefix}}/etc/xml/catalog
+    MESON_ARGS:
+      - --prefix={{prefix}}
+      - --libdir={{prefix}}/lib
+      - --buildtype=release
+      - --wrap-mode=nofallback
+      - -Dsecuredir={{prefix}}/lib/security
+      - -Dsysconfdir={{prefix}}/etc
+      - -Dxml-catalog={{prefix}}/etc/xml/catalog
+      - -Dvendordir={{prefix}}/share/pam
+      - -Dexamples=false
+
 provides:
   - sbin/faillock
   - sbin/mkhomedir_helper
   - sbin/pam_namespace_helper
   - sbin/pam_timestamp_check
   - sbin/unix_chkpwd
+
 test:
   dependencies:
-    freedesktop.org/pkg-config: '*'
-    gnu.org/gcc: '*'
+    freedesktop.org/pkg-config: "*"
+    gnu.org/gcc: "*"
   script:
     - mkhomedir_helper || echo $? | grep 14
     - pkg-config --modversion pam | grep {{version}}

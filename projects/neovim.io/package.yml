@@ -10,22 +10,25 @@ versions:
 
 dependencies:
   gnu.org/gettext: ^0
+  linux:
+    gnu.org/libiconv: ^1.1
 
 build:
   dependencies:
-    cmake.org: '*'
+    cmake.org: '>=3.16'
     freedesktop.org/pkg-config: ^0.29
     gnu.org/libtool: ^2
     git-scm.org: ^2
     info-zip.org/unzip: '*'
   script:
     - run: |
-        sed -i.bak \
-          -e "1i\
-          set(RT_LIBDIR \"$RT_LIBDIR\")" \
-          -e 's/\(build busted [0-9]\+\.[0-9]\+\.[0-9]\+\)/\1 RT_LIBDIR=${RT_LIBDIR}/' \
-          BuildLuarocks.cmake
-        rm BuildLuarocks.cmake.bak
+        if test -f BuildLuarocks.cmake; then
+          sed -i.bak \
+            -e "1i\
+            set(RT_LIBDIR \"$RT_LIBDIR\")" \
+            -e 's/\(build busted [0-9]\+\.[0-9]\+\.[0-9]\+\)/\1 RT_LIBDIR=${RT_LIBDIR}/' \
+            BuildLuarocks.cmake
+        fi
       working-directory: cmake.deps/cmake
       if: linux
     - make

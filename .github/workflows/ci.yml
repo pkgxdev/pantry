@@ -6,6 +6,7 @@ on:
     paths:
       - projects/**/*
       - .github/workflows/ci.yml
+      - .github/actions/setup/action.yml
 
 concurrency:
   group: ci/${{ github.event.pull_request.head.ref }}
@@ -17,8 +18,8 @@ jobs:
     outputs:
       matrix: ${{ steps.process-diff.outputs.matrix }}
     steps:
-      - uses: pkgxdev/setup@v2
-      - uses: actions/checkout@v4
+      - uses: pkgxdev/setup@v5
+      - uses: actions/checkout@v7
       - uses: technote-space/get-diff-action@v6
         id: get-diff
         with:
@@ -27,6 +28,7 @@ jobs:
         id: process-diff
         env:
           PKGX_PANTRY_PATH: ${{ github.workspace }}
+          PKGX_PANTRY_DIR: ${{ github.workspace }}
         run: |
           if [ -n "${{ steps.get-diff.outputs.diff }}" ]; then
             for x in ${{ steps.get-diff.outputs.diff }}; do
@@ -52,16 +54,17 @@ jobs:
     name: ${{ matrix.pkg }} ${{ matrix.platform.tinyname }}
     env:
       PKGX_PANTRY_PATH: ${{ github.workspace }}
+      PKGX_PANTRY_DIR: ${{ github.workspace }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup
         with:
           p12-file-base64: ${{ secrets.APPLE_CERTIFICATE_P12 }}
           p12-password: ${{ secrets.APPLE_CERTIFICATE_P12_PASSWORD }}
-          APPLE_IDENTITY: ${{ secrets.APPLE_IDENTITY }}
+          APPLE_IDENTITY: ${{ github.repository == 'pkgxdev/pantry' && secrets.APPLE_IDENTITY || '-' }}
 
-      - uses: pkgxdev/setup@v2
+      - uses: pkgxdev/setup@v5
         with:
           PKGX_DIR: /opt
 
@@ -69,6 +72,8 @@ jobs:
         id: build
         with:
           pkg: ${{ matrix.pkg }}
+        env:
+          APPLE_IDENTITY: ${{ github.repository == 'pkgxdev/pantry' && secrets.APPLE_IDENTITY || '-' }}
 
       - uses: pkgxdev/brewkit/audit@v1
         with:

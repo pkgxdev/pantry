@@ -14,35 +14,39 @@ dependencies:
   bcrypt.sourceforge.net: ^1
   gnu.org/autoconf: ^2
   curl.se: ^8
+  nghttp2.org: "*"
   gnu.org/gettext: ^0
   gnu.org/gmp: ^6
-  libsodium.org: '<1.0.19' # dylib version changed from 23 > 26
-  libzip.org: ~1.9
+  libsodium.org: "<1.0.19" # dylib version changed from 23 > 26
+  libzip.org: ^1.9
   github.com/kkos/oniguruma: ^6
-  openssl.org: '*'
-  pcre.org/v2: '>=10.30'
+  openssl.org: "*"
+  pcre.org/v2: ">=10.30"
   sqlite.org: ^3
   unicode.org: ^71
   gnu.org/libiconv: ^1
   kerberos.org: ^1
-  gnome.org/libxml2: '>=2.9.0<2.12'
+  gnome.org/libxml2: "*" # varies by version, match our deps
   thrysoee.dk/editline: ^3
-  sourceware.org/libffi: '>=3.0.11'
-  gnome.org/libxslt: '>=1.1.0'
-  gnu.org/gcc: <13
+  sourceware.org/libffi: ">=3.4.7"
+  gnome.org/libxslt: ">=1.1.0<1.1.44" # postgresql (a dep) holds libxml2 at 2.13 and so libxslt at 1.1.43
   libpng.org: ^1
   google.com/webp: ^1
   ijg.org: ^9
   gnu.org/sed: ^4 # phpize requires this
+  openldap.org: ^2 # since 8.1.31, 8.2.26, 8.3.14, 8.4.0
+  postgresql.org: ^18 # libpq for pdo_pgsql, see #5048; bottles link the v18 install name, so hold until php is rebuilt against 19
+  gnu.org/gcc/libstdcxx: ^14
   darwin:
     sourceware.org/bzip2: ^1
     zlib.net: ^1
 
 build:
   dependencies:
-    freetype.org: '*'
+    freetype.org: "*"
     darwin:
-      tukaani.org/xz: '*'
+      tukaani.org/xz: "*"
+    gnu.org/libtool: "*"
 
   script:
     # this is annoying. install-pear-nozlib.phar relies on finding /usr/bin/cpp.
@@ -53,8 +57,8 @@ build:
         fi
       if: linux
     - run: |
-        if [ ! -f /usr/bin/cpp ]; then
-          $SUDO ln -s "{{deps.gnu.org/gcc.prefix}}/bin/cpp" /usr/bin/cpp
+        if [ ! -x /usr/bin/cpp ]; then
+          $SUDO ln -sf "{{deps.gnu.org/gcc.prefix}}/bin/cpp" /usr/bin/cpp
           FAKE_CPP=1
         fi
       if: linux
@@ -68,25 +72,23 @@ build:
         fi
       if: linux
 
-    - run: |
-        sed -i.bak \
-            -e's|^prefix=.*|prefix="$(dirname "$(dirname "$0")")"|g' \
-            -e's|^datarootdir=.*|datarootdir="${prefix}/share"|g' \
-            -e's|^ini_path=.*|ini_path="${prefix}/etc"|g' \
-            -e's|^extension_dir='\''{{prefix}}\(.*\)'\''|extension_dir="${prefix}\1"|g' \
-            -e's|^SED=.*|SED="$(dirname "$(dirname "$(dirname "$(dirname "$0")")")")/gnu.org/sed/v4/bin/sed"|g' \
-            -e's|#{{prefix}}#|#$(dirname "$(dirname "$0")")#|g' \
-            -e's|{{pkgx.prefix}}|${prefix}/../..|g' \
-            php-config \
-            phpize
-        rm php-config.bak phpize.bak
+    - run:
+        - sed -i
+          -e's|^prefix=.*|prefix="$(dirname "$(dirname "$0")")"|g'
+          -e's|^datarootdir=.*|datarootdir="${prefix}/share"|g'
+          -e's|^ini_path=.*|ini_path="${prefix}/etc"|g'
+          -e's|^extension_dir='\''{{prefix}}\(.*\)'\''|extension_dir="${prefix}\1"|g'
+          -e's|^SED=.*|SED="$(dirname "$(dirname "$(dirname "$(dirname "$0")")")")/gnu.org/sed/v4/bin/sed"|g'
+          -e's|#{{prefix}}#|#$(dirname "$(dirname "$0")")#|g'
+          -e's|{{pkgx.prefix}}|${prefix}/../..|g'
+          php-config
+          phpize
 
-        fix-shebangs.ts "{{prefix}}/bin/phar"
+        - fix-shebangs.ts "{{prefix}}/bin/phar"
 
-        sed -i.bak \
-            -e's|{{prefix}}|$(dirname "$(dirname "$0")")|g' \
-            pear peardev pecl
-        rm pear.bak peardev.bak pecl.bak
+        - sed -i
+          -e's|{{prefix}}|$(dirname "$(dirname "$0")")|g'
+          pear peardev pecl
       working-directory: ${{prefix}}/bin
   env:
     ARGS:
@@ -124,7 +126,9 @@ build:
       - --with-libedit
       - --with-openssl
       - --with-pdo-sqlite
-      - --with-pic
+      - --with-pdo-mysql=mysqlnd
+      - --with-pdo-pgsql={{deps.postgresql.org.prefix}}
+      - --enable-pic # libtool 2.6 rejects --with-pic
       - --with-sodium
       - --with-sqlite3
       - --with-xsl
@@ -137,6 +141,9 @@ build:
     linux:
       LDFLAGS: -Wl,-rpath,{{pkgx.prefix}}
     darwin:
+      CC: clang
+      CXX: clang++
+      LD: /usr/bin/ld
       # ... we need to link with headerpad...
       LDFLAGS: -Wl,-rpath,{{pkgx.prefix}},-headerpad_max_install_names
       ARGS:
@@ -145,6 +152,13 @@ build:
         - --with-zip
         - --enable-dtrace
         - --with-ldap-sasl
+    darwin/x86-64:
+      # causes libtool to:
+      # <unknown>:0: error: invalid CFI advance_loc expression
+      CFLAGS:
+        - -fno-sanitize=all
+      CXXFLAGS:
+        - -fno-sanitize=all
 
 provides:
   - bin/pear
@@ -156,6 +170,9 @@ provides:
   - bin/phpdbg
   - bin/phpize
 
-test: |
-  php --version | grep {{ version }}
-  php -r 'echo "Hello World!\n";'
+test:
+  - php --version | grep {{ version }}
+  - php -r 'echo "Hello World!\n";'
+  # PDO drivers requested in #5048
+  - php -m | grep -w pdo_mysql
+  - php -m | grep -w pdo_pgsql
