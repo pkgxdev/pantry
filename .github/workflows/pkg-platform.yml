@@ -69,6 +69,7 @@ jobs:
       version: ${{ steps.build.outputs.version }}
       platform: ${{ steps.build.outputs.platform }}
       arch: ${{ steps.build.outputs.arch }}
+      extras: ${{ steps.extras.outputs.artifact }}
     env:
       PKGX_PANTRY_PATH: ${{ github.workspace }}
       PKGX_PANTRY_DIR: ${{ github.workspace }}
@@ -98,6 +99,24 @@ jobs:
       - uses: pkgxdev/brewkit/audit@v1
         with:
           pkg: ${{ inputs.pkg }}
+
+      # before upload-build-artifact, which moves the build away
+      - name: collect source and receipt
+        id: extras
+        run: ./.github/scripts/extras.ts
+        env:
+          PROJECT: ${{ steps.build.outputs.project }}
+          VERSION: ${{ steps.build.outputs.version }}
+          PLATFORM: ${{ steps.build.outputs.platform }}
+          ARCH: ${{ steps.build.outputs.arch }}
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ steps.extras.outputs.artifact }}
+          path: extras/
+          if-no-files-found: error
+          # long enough to rerun a publish job on its own
+          retention-days: 7
 
       - uses: pkgxdev/brewkit/upload-build-artifact@v1
 
@@ -294,6 +313,55 @@ jobs:
           --paths
           /$DIRNAME/versions.txt
         if: inputs.invalidate-cloudfront
+
+      # last, so a failure here can't keep a bottle from being published
+      - uses: actions/download-artifact@v7
+        with:
+          name: ${{ needs.build.outputs.extras }}
+          path: extras
+
+      - name: s3 put receipt
+        run: |
+          $AWS s3 cp extras/receipt.json "s3://$BUCKET/$DIRNAME/v$VERSION.receipt.json"
+        env:
+          BUCKET: ${{ secrets.AWS_S3_BUCKET }}
+          VERSION: ${{ needs.build.outputs.version }}
+
+      - name: invalidate cloudfront receipt
+        run: $AWS cloudfront create-invalidation
+          --distribution-id ${{ secrets.AWS_CF_DISTRIBUTION_ID }}
+          --paths
+          "/$DIRNAME/v$VERSION.receipt.json"
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        if: inputs.invalidate-cloudfront
+
+      # where brewkit looks when an upstream download fails. Every platform has
+      # the same source, so the first one to get here writes it, and nothing
+      # overwrites it after
+      - name: s3 put source
+        run: |
+          for file in extras/source*; do
+            if ! test -e "$file"; then
+              echo "no source tarball to mirror"
+              break
+            fi
+            ext="${file#extras/source}"
+            key="$PROJECT/v$VERSION$ext"
+            if $AWS s3api put-object --bucket "$BUCKET" --key "$key" --body "$file" --if-none-match '*' 2>err; then
+              sum=$(sha256sum "$file" | cut -d' ' -f1)
+              echo "$sum  v$VERSION$ext" | $AWS s3 cp - "s3://$BUCKET/$key.sha256sum"
+            elif grep -qE 'PreconditionFailed|ConditionalRequestConflict' err; then
+              echo "already mirrored: $key"
+            else
+              cat err >&2
+              exit 1
+            fi
+          done
+        env:
+          BUCKET: ${{ secrets.AWS_S3_BUCKET }}
+          PROJECT: ${{ needs.build.outputs.project }}
+          VERSION: ${{ needs.build.outputs.version }}
 
   complain:
     needs: bottle
