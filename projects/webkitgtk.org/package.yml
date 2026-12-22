@@ -3,10 +3,12 @@ distributable:
   strip-components: 1
 
 provides:
+  - bin/WebKitWebDriver
 
 versions:
   url: https://webkitgtk.org/releases
-  match: /webkitgtk-\d+(.\d+)+\.tar\.xz/
+  # even minors are the stable series
+  match: /webkitgtk-2\.\d*[02468]\.\d+\.tar\.xz/
   strip:
     - /webkitgtk-/
     - /.tar.xz/
@@ -117,4 +119,19 @@ build:
     CFLAGS:
       - -Wno-int-conversion
 
-test: 'true'
+test:
+  dependencies:
+    freedesktop.org/pkg-config: '*'
+  script:
+    - run: cc $FIXTURE $(pkg-config --cflags --libs webkit2gtk-4.1) -o t
+      fixture:
+        extname: c
+        content: |
+          #include <webkit2/webkit2.h>
+          #include <stdio.h>
+          int main() {
+            printf("%u.%u.%u\n", webkit_get_major_version(), webkit_get_minor_version(), webkit_get_micro_version());
+            return 0;
+          }
+    - ./t | grep {{version}}
+    - test -x {{prefix}}/bin/WebKitWebDriver
