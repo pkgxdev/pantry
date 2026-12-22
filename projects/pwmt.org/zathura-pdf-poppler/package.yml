@@ -1,0 +1,35 @@
+distributable:
+  url: https://github.com/pwmt/zathura-pdf-poppler/archive/refs/tags/{{version.tag}}.tar.gz
+  strip-components: 1
+
+versions:
+  github: pwmt/zathura-pdf-poppler/tags
+  ignore:
+    - /^0\./
+
+dependencies:
+  pwmt.org/zathura: ^2026.7.18
+  pwmt.org/girara: ^2026.7
+  gnome.org/glib: ^2.72
+  poppler.freedesktop.org: "*"
+
+build:
+  dependencies:
+    mesonbuild.com: ">=0.61"
+    ninja-build.org: "*"
+    freedesktop.org/pkg-config: "*"
+  script:
+    # the default plugindir is inside zathura's own prefix
+    - meson setup build --prefix={{prefix}} -Dplugindir={{prefix}}/lib/zathura
+    - ninja -C build
+    - ninja -C build install
+
+runtime:
+  env:
+    ZATHURA_PLUGINS_PATH: ${{prefix}}/lib/zathura:$ZATHURA_PLUGINS_PATH
+
+test:
+  # --version loads every plugin and lists the ones that registered, no window
+  # set here too: a cached pantry does not know a new package's runtime.env
+  - ZATHURA_PLUGINS_PATH={{prefix}}/lib/zathura zathura --version 2>&1 | tee out
+  - grep '(plugin) pdf-poppler' out # a failed load names the file too
