@@ -1,0 +1,63 @@
+distributable:
+  url: https://download.gnome.org/sources/gjs/{{version.marketing}}/gjs-{{version}}.tar.xz
+  strip-components: 1
+
+display-name: gjs
+
+versions:
+  gitlab: gitlab.gnome.org:GNOME/gjs
+  ignore:
+    - /^1\.\d*[13579]\./ # odd minors are development releases
+
+# spidermonkey.dev is linux only
+platforms: [linux]
+
+# compiled-in typelib paths name the build prefix, so point at ours and glib's
+runtime:
+  env:
+    GI_TYPELIB_PATH: '{{prefix}}/lib/gjs/girepository-1.0:{{deps.gnome.org/glib.prefix}}/lib/girepository-1.0'
+
+dependencies:
+  cairographics.org: '*'
+  gnome.org/glib: '>=2.86.0'
+  gnu.org/readline: '*'
+  sourceware.org/libffi: '*'
+  spidermonkey.dev: 140
+
+build:
+  dependencies:
+    freedesktop.org/pkg-config: '*'
+    gnome.org/gobject-introspection: '*'
+    mesonbuild.com: '>=1.4'
+    ninja-build.org: '>=1.8.2'
+    nixos.org/patchelf: '*'
+  script:
+    - meson setup build $ARGS
+    - meson compile -C build --jobs {{ hw.concurrency }}
+    - meson install -C build
+    # meson strips rpaths on install, and libgjs is our own
+    - run: find . -maxdepth 1 -type f -exec patchelf --set-rpath '$ORIGIN/../lib' {} \;
+      working-directory: ${{prefix}}/bin
+  env:
+    ARGS:
+      - --buildtype=release
+      - --prefix={{prefix}}
+      - --libdir=lib
+      - -Dinstalled_tests=false
+      - -Dskip_dbus_tests=true
+      - -Dskip_gtk_tests=true
+      - -Dprofiler=disabled
+      - -Dreadline=enabled
+
+provides:
+  - bin/gjs
+  - bin/gjs-console
+
+test:
+  - run: gjs-console $FIXTURE | grep "Hello, world! hello"
+    fixture:
+      extname: js
+      content: |
+        const { Gio, GLib } = imports.gi;
+        const file = Gio.File.new_for_path("/tmp/hello");
+        print(new GLib.String("Hello, world!").str, file.get_basename());
