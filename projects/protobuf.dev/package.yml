@@ -71,6 +71,13 @@ test:
   dependencies:
     freedesktop.org/pkg-config: ^0
     abseil.io: ^20260526 # the line this was built against, see build deps
+    linux:
+      gnu.org/gcc: ^14 # abseil.io's compiler; clang picks up the image's older libstdc++
+  env:
+    linux:
+      CXX: g++
+    darwin:
+      CXX: c++
   script:
     - run: cp $FIXTURE test.proto
       fixture:
@@ -88,7 +95,7 @@ test:
     # linking a program is what catches symbols libprotobuf imports but nobody has
     - run:
         - cp $FIXTURE link.cc
-        - c++ -std=c++17 link.cc -o link $(pkg-config --cflags --libs protobuf)
+        - $CXX -std=c++17 link.cc -o link $(pkg-config --cflags --libs protobuf)
         - ./link
       fixture:
         extname: cc
