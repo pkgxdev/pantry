@@ -6,8 +6,16 @@ versions:
   github: protobuf-c/protobuf-c
 
 dependencies:
-  protobuf.dev: ^25.1
-  abseil.io: ^20250127
+  # libprotoc's file name carries its full version, so pin exactly: ^25.1
+  # drifted to a release without the one protoc-c links. 1.5.2 doesn't compile
+  # against current protobuf
+  protobuf.dev: 25.7.0
+  darwin:
+    abseil.io: ^20250127
+  linux:
+    # 20250127.2 was rebuilt with gcc and lost names protobuf 25.7.0 imports
+    abseil.io: ~20250127.1
+    gnu.org/gcc/libstdcxx: ^14
 
 build:
   script:
@@ -16,6 +24,9 @@ build:
   env:
     # https://github.com/protocolbuffers/protobuf/issues/9947
     CFLAGS: '$CFLAGS -DNDEBUG'
+    linux:
+      # the builder's own libstdc++ is too old
+      LDFLAGS: $LDFLAGS -L{{deps.gnu.org/gcc/libstdcxx.prefix}}/lib
     CONFIGURE_ARGS:
       - --disable-dependency-tracking
       - --prefix="{{prefix}}"
@@ -26,6 +37,8 @@ provides:
   - bin/protoc-gen-c
 
 test:
-  - protoc-c test.proto --c_out=.
+  # resolve every symbol at load: a missing one otherwise waits until called
+  - LD_BIND_NOW=1 protoc-c test.proto --c_out=.
   - ls | grep test.pb-c.c
-  - protoc-c --version | grep {{version}}
+  - protoc-c --version 2>&1 | tee out
+  - grep {{version}} out
