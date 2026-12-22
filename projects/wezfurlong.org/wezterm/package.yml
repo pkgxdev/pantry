@@ -32,6 +32,9 @@ build:
   env:
     OPENSSL_DIR: "{{pkgx.prefix}}/openssl.org/v3"
     OPENSSL_STATIC: "1"
+    darwin:
+      # the vendored zlib #defines fdopen to NULL on macOS, which breaks newer SDKs
+      CFLAGS: '$CFLAGS -Dfdopen=fdopen'
     ARGS:
       - --locked
       - --root {{prefix}}
