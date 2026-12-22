@@ -113,3 +113,10 @@ provides:
 
 test:
   - mysql --version | grep "5\\.7\\."
+  # initialise a data directory, start a socket-only server and query it
+  - mkdir data tmp
+  - mysqld --no-defaults --initialize-insecure --user=$(id -un) --datadir=$PWD/data --tmpdir=$PWD/tmp
+  - mysqld --no-defaults --user=$(id -un) --datadir=$PWD/data --tmpdir=$PWD/tmp --socket=$PWD/s.sock --skip-networking &
+  - trap "mysqladmin --no-defaults --socket=$PWD/s.sock --user=root shutdown" EXIT
+  - mysqladmin --no-defaults --socket=$PWD/s.sock --user=root --wait=60 ping
+  - mysql --no-defaults --socket=$PWD/s.sock --user=root --execute="select 6*7" | grep 42
