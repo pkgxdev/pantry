@@ -79,6 +79,9 @@ build:
     # only openssl/: the prefix also has flattened headers (err.h) that shadow libc's
     - mkdir -p "$SRCROOT/ossl3"
     - ln -sfn "{{pkgx.prefix}}/openssl.org/v3/include/openssl" "$SRCROOT/ossl3/openssl"
+    # gdk-pixbuf drags in ijg.org, whose jpeglib.h wins: gcc searches turbo's
+    # dir at its later -isystem position, not its CPATH one. so drop ijg's.
+    - export CPATH="$(echo "$CPATH" | sed 's#[^:]*/ijg\.org/[^:]*:##g')"
     - cmake -S .. $CMAKE_ARGS
     # unified sources can exhaust memory at full parallelism; finish what was killed
     - cmake --build . || cmake --build . -j 4
@@ -119,7 +122,7 @@ build:
     # keep the static openssl 3 symbols from colliding with the stack's 1.1
     LDFLAGS: '$LDFLAGS -Wl,--exclude-libs,libssl.a:libcrypto.a'
     # gcc searches CPATH before -isystem, so 3's headers must lead or 1.1's win
-    CPATH: "$SRCROOT/ossl3:{{deps.libjpeg-turbo.org.prefix}}/include:$CPATH"
+    CPATH: "$SRCROOT/ossl3:$CPATH"
     CFLAGS:
       - -Wno-int-conversion
 
