@@ -1,0 +1,75 @@
+distributable:
+  url: https://github.com/Radmind/libsnet/archive/refs/tags/libsnet-{{version}}.tar.gz
+  strip-components: 1
+
+display-name: libsnet
+
+versions:
+  github: Radmind/libsnet/tags
+  # the repo also carries radmind, nefu and simta release tags
+  ignore:
+    - /^(radmind|nefu|simta|sitma)-/
+  strip: /^libsnet-/
+
+dependencies:
+  openssl.org: ^3
+  zlib.net: ^1
+
+build:
+  dependencies:
+    gnu.org/autoconf: '*'
+    gnu.org/automake: '*'
+    gnu.org/libtool: '*'
+  script:
+    - mv aclocal.m4 acinclude.m4
+    - sed -i.bak "/m4_include(\[libtool.m4\])/d" acinclude.m4
+    - rm libtool.m4
+    # upstream leaves @LIBS@ off the link line; it must follow the objects for GNU ld
+    - sed -i.bak "s/(LOBJ) -rpath/(LOBJ) @LIBS@ -rpath/" Makefile.in
+    - autoreconf --force --install
+    - ./configure $ARGS
+    - make # not parallel-safe: the .o and .lo rules race on the same outputs
+    - make install
+  env:
+    ARGS:
+      - --prefix={{prefix}}
+      - --libdir={{prefix}}/lib
+      - --enable-shared
+      - --with-ssl={{deps.openssl.org.prefix}}
+      - --with-zlib={{deps.zlib.net.prefix}}
+      - --with-sasl=no
+      - LIBS=-lz # configure enables zlib but never links it
+      - --disable-profiled # the profiled variant fails to build
+    CFLAGS: $CFLAGS -std=gnu17 -Wno-error=implicit-int
+
+test:
+  dependencies:
+    linux:
+      gnu.org/gcc: '*'
+  script:
+    # write lines through libsnet, then read one back with it
+    - run: cp $FIXTURE test.c
+      fixture:
+        extname: c
+        content: |
+          #include <fcntl.h>
+          #include <stdio.h>
+          #include <stdarg.h>
+          #include <sys/types.h>
+          #include <sys/time.h>
+          #include <snet.h>
+
+          int main(void) {
+            SNET *sn = snet_open("lines.txt", O_WRONLY | O_CREAT, 0600, 0);
+            if (!sn) return 1;
+            snet_writef(sn, "hello %d\n", 42);
+            snet_close(sn);
+            sn = snet_open("lines.txt", O_RDONLY, 0, 0);
+            if (!sn) return 2;
+            char *line = snet_getline(sn, NULL);
+            if (!line) return 3;
+            puts(line);
+            return snet_close(sn);
+          }
+    - cc -I{{prefix}}/include test.c -L{{prefix}}/lib -lsnet -o test
+    - LD_LIBRARY_PATH={{prefix}}/lib:$LD_LIBRARY_PATH ./test | grep "hello 42"
