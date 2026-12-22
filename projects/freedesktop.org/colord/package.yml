@@ -1,0 +1,60 @@
+distributable:
+  url: https://www.freedesktop.org/software/colord/releases/colord-{{version}}.tar.xz
+  strip-components: 1
+
+display-name: colord
+
+versions:
+  github: hughsie/colord/tags
+
+# systemd and libgudev are linux only
+platforms: [linux]
+
+dependencies:
+  gnome.org/glib: ">=2.58"
+  gnome.org/libgudev: "*"
+  hughsie.com/libgusb: ">=0.2.7"
+  littlecms.com: ^2.6
+  sqlite.org: ^3
+  systemd.io: "*"
+
+build:
+  dependencies:
+    freedesktop.org/pkg-config: "*"
+    gnome.org/gobject-introspection: "*"
+    gnome.org/libxslt: "*"
+    gnome.org/vala: "*"
+    gnu.org/gettext: "*"
+    mesonbuild.com: ">=0.52"
+    ninja-build.org: ">=1.8.2"
+  script:
+    - run: patch -p1 <props/relocatable.patch
+    - meson setup build $ARGS
+    - meson compile -C build --jobs {{ hw.concurrency }}
+    - meson install -C build
+    - run: glib-compile-schemas .
+      working-directory: ${{prefix}}/share/glib-2.0/schemas
+  env:
+    ARGS:
+      - --buildtype=release
+      - --prefix={{prefix}}
+      - --libdir=lib
+      - -Dlibcolordcompat=true
+      - -Dargyllcms_sensor=false
+      - -Dvapi=true
+      - -Ddaemon=false
+      - -Dtests=false
+      - -Ddocs=false
+      - -Dman=false
+      - -Dbash_completion=false
+
+provides:
+  - bin/cd-create-profile
+  - bin/cd-fix-profile
+  - bin/cd-iccdump
+  - bin/cd-it8
+  - bin/colormgr
+
+test:
+  # the profiles are generated during the build; read one back
+  - cd-iccdump {{prefix}}/share/color/icc/colord/sRGB.icc | grep -i srgb
