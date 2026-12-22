@@ -82,12 +82,12 @@ build:
          )
 
     - cmake $COMMON_ARGS $ARGS ../..
-    - make install
+    - make --jobs {{ hw.concurrency }} install
 
     # Build the cli, failing on linux
     - run:
         - cmake $COMMON_ARGS $CLI_ARGS ../..
-        - make grpc_cli
+        - make --jobs {{ hw.concurrency }} grpc_cli
         - cp grpc_cli "{{prefix}}/bin"
         - cp libgrpc++_test_config.* "{{prefix}}/lib"
       if: darwin
@@ -128,20 +128,25 @@ build:
     linux:
       ARGS:
         - -DgRPC_PROTOBUF_PROVIDER=package
-        # linker is complaining about libstdc++ symbol, but we can resolve them at
-        # runtime
-        - -DCMAKE_SHARED_LINKER_FLAGS=-Wl,-labsl_log_internal_message,-lstdc++,--allow-shlib-undefined
-        - -DCMAKE_EXE_LINKER_FLAGS=-Wl,-labsl_log_internal_message,-lstdc++,--allow-shlib-undefined
+      # abseil.io is built with GCC, and clang 18+ names constrained template
+      # params differently (`Tn` mangling), so ask for the GCC-compatible names
+      CXXFLAGS: $CXXFLAGS -fclang-abi-compat=17
+      # link that libstdc++, not the older one in the build image. Don't add
+      # --allow-shlib-undefined: it ships the missing symbols to consumers
+      LDFLAGS: $LDFLAGS -L{{deps.gnu.org/gcc/libstdcxx.prefix}}/lib -Wl,-labsl_log_internal_message,-lstdc++
 
 test:
   dependencies:
     freedesktop.org/pkg-config: ^0
+    linux:
+      gnu.org/gcc: ^14 # abseil.io's compiler; clang picks up the image's older libstdc++
   script:
     - run:
         - (grpc_cli ls localhost:58931 2>&1 || true) | tee out
         - grep -E "(failed to connect to all addresses|rpc failed)" out
       if: darwin
-    - run: clang++ $FIXTURE -o test $PKG_CONFIG $LIBS
+    # linking a program is what catches symbols libgrpc imports but nobody has
+    - run: $CXX $FIXTURE -o test $PKG_CONFIG $LIBS
       fixture:
         extname: cpp
         content: |
@@ -155,4 +160,7 @@ test:
   env:
     PKG_CONFIG: $(pkg-config --cflags --libs libcares protobuf re2 grpc++)
     linux:
-      LIBS: -labsl_log_internal_message -lstdc++ -Wl,--allow-shlib-undefined
+      CXX: g++
+      LIBS: -labsl_log_internal_message -lstdc++
+    darwin:
+      CXX: clang++
