@@ -150,6 +150,41 @@ build:
       if: darwin
       working-directory: ${{prefix}}
 
+    # Without glibc-devel, point the compiler at pkgx's glibc (#8423, #13094).
+    # The real drivers move to real-bin/, where gcc's own `../libexec` lookups
+    # still resolve. brewkit doesn't fix up that directory, which is fine since
+    # they only need the host's libc and libm.
+    - run:
+        - mkdir -p ../real-bin
+        - for tool in gcc g++ c++ cpp gfortran; do
+        - mv $tool ../real-bin/$tool
+        - install -m755 $PROP $tool
+        - done
+      prop: |
+        #!/bin/sh
+        # Pass straight through to the real compiler. Only on a system without libc
+        # headers (no glibc-devel), and only if `+gnu.org/glibc` is in the environment,
+        # point gcc at that bottle. -idirafter keeps its headers behind libstdc++'s,
+        # even though pkgx also lists them in CPATH. Builtins only, so it stays cheap.
+        # Ask for a glibc no newer than the system's, or the output may not run.
+        self=$0
+        [ -L "$self" ] && self=$(readlink -f "$self")
+        if [ ! -e "${PKGX_LIBC_PROBE:-/usr/include/stdio.h}" ]; then
+          IFS=:
+          for dir in $CPATH; do
+            case $dir in
+            */gnu.org/glibc/v*/include)
+              for lib in "${dir%/include}"/lib/glibc-*; do
+                set -- -idirafter "$dir" -B "$lib" "$@"
+              done ;;
+            esac
+          done
+          unset IFS
+        fi
+        exec "${self%/*}/../real-bin/${self##*/}" "$@"
+      working-directory: ${{prefix}}/bin
+      if: linux
+
     # Since we depend on ourselves, this symlink might already exist
     - run: test -f gc++ || ln -sf c++ gc++
       working-directory: ${{prefix}}/bin
@@ -290,6 +325,14 @@ test:
   - test "$(./test2)" = "Hello, world!"
   - gfortran -o test3 test.f90
   - test "$(./test3)" = "Hello, world!"
+  # the glibc fallback, without needing a system that lacks glibc-devel
+  - run:
+      - mkdir -p gnu.org/glibc/v9/include gnu.org/glibc/v9/lib/glibc-9
+      - CPATH=$PWD/gnu.org/glibc/v9/include gcc -### -c test.c >with 2>&1
+      - test -z "$(grep idirafter with)"
+      - PKGX_LIBC_PROBE=/nonexistent CPATH=$PWD/gnu.org/glibc/v9/include gcc -### -c test.c >without 2>&1
+      - grep idirafter without
+    if: linux
 
 provides:
   - bin/ar
