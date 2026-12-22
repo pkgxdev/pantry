@@ -11,20 +11,21 @@ versions:
 
 platforms:
   - darwin
-# It is ready to run on linux. It going to work with ubuntu 22.04,
-# and not with debian-buster and tests going to fail
-#  - linux/x86-64
-#  - linux/aarch64
+  # upstream's ubi9 toolchain, which needs glibc 2.34
+  - linux
 
 dependencies:
   linux:
     gnu.org/gcc: '*'
     gnu.org/binutils: '*'
-    gnupg.org: ^2
-    gnome.org/libxml2: '*'
-    libgit2.org: ~1.7 # links to libgit2.so.1.7
     curl.se: '*'
     sqlite.org: ^3
+    gnome.org/libxml2: ~2.13 # libxml2.so.2; 2.14 renamed it
+    zlib.net: '*'
+    invisible-island.net/ncurses: '*'
+    thrysoee.dk/editline: '*' # lldb, for the repl
+    github.com/util-linux/util-linux: '*' # libuuid
+    python.org: ~3.9 # lldb links libpython3.9
 
 runtime:
   env:
@@ -33,6 +34,8 @@ runtime:
 build:
   dependencies:
     curl.se: '*'
+    linux:
+      nixos.org/patchelf: '*'
   script:
     - mkdir -p {{prefix}}/bin
     - run:
@@ -46,13 +49,18 @@ build:
       if: darwin
     - run: curl -SfL "$DOWNLOAD_URL" | tar xzf - -C {{ prefix }} --strip-components=2
       if: linux
+    # our ncurses ships the wide libtinfo only, under its own name. Don't symlink
+    # it into lib/: that lands on LD_LIBRARY_PATH and hijacks the system's bash.
+    - run: find bin libexec -type f -exec grep -q libtinfo.so.6 {} \; -exec patchelf --replace-needed libtinfo.so.6 libtinfow.so.6 {} \;
+      working-directory: ${{prefix}}
+      if: linux
   env:
     darwin:
       DOWNLOAD_URL: 'https://download.swift.org/swift-{{version.raw}}-release/xcode/swift-{{version.raw}}-RELEASE/swift-{{version.raw}}-RELEASE-osx.pkg'
     linux/aarch64:
-      DOWNLOAD_URL: 'https://download.swift.org/swift-{{version.raw}}-release/ubuntu2204-aarch64/swift-{{version.raw}}-RELEASE/swift-{{version.raw}}-RELEASE-ubuntu22.04-aarch64.tar.gz'
+      DOWNLOAD_URL: 'https://download.swift.org/swift-{{version.raw}}-release/ubi9-aarch64/swift-{{version.raw}}-RELEASE/swift-{{version.raw}}-RELEASE-ubi9-aarch64.tar.gz'
     linux/x86-64:
-      DOWNLOAD_URL: 'https://download.swift.org/swift-{{version.raw}}-release/ubuntu2204/swift-{{version.raw}}-RELEASE/swift-{{version.raw}}-RELEASE-ubuntu22.04.tar.gz'
+      DOWNLOAD_URL: 'https://download.swift.org/swift-{{version.raw}}-release/ubi9/swift-{{version.raw}}-RELEASE/swift-{{version.raw}}-RELEASE-ubi9.tar.gz'
 
 # We don't want to smash the llvm dependencies everywhere; this is a secondary provide
 provides:
@@ -136,12 +144,17 @@ provides:
     - bin/swiftc
 
 test:
+  # upstream's linux build needs glibc 2.34; older test images can't run it
+  - run:
+      - v=$(getconf GNU_LIBC_VERSION | cut -d' ' -f2)
+      - if test "$(printf '2.34\n%s\n' "$v" | sort -V | head -n1)" != 2.34; then exit 0; fi
+    if: linux
   - swift --version
   # compile and run something: a toolchain can report its version and still not build
   # unlike /usr/bin/swiftc, ours doesn't locate the SDK itself
   # (without SDKROOT: `ld: library 'System' not found`)
   - run:
-      - export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+      - if test "$(uname)" = Darwin; then export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"; fi
       - swiftc $FIXTURE -o hello
       - test "$(./hello)" = "Hello from Swift"
     fixture:
