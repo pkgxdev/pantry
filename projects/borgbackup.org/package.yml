@@ -8,6 +8,8 @@ versions:
 dependencies:
   pkgx.sh: ">=1"
   github.com/Cyan4973/xxHash: ^0.8
+  linux:
+    github.com/libfuse/libfuse: ^3 # for borg mount
 
 build:
   dependencies:
@@ -17,6 +19,7 @@ build:
     lz4.org: "*"
     linux:
       savannah.nongnu.org/acl: ^2.3.1
+      freedesktop.org/pkg-config: "*"
   env:
     # OSError: AF_UNIX path too long
     TMPDIR: "$(mktemp -d)"
@@ -28,7 +31,10 @@ build:
   script:
     - bkpyvenv stage {{prefix}} {{version}}
     - ${{prefix}}/venv/bin/pip install -r requirements.d/development.txt
-    - ${{prefix}}/venv/bin/pip install .
+    - run: ${{prefix}}/venv/bin/pip install .
+      if: darwin
+    - run: ${{prefix}}/venv/bin/pip install ".[pyfuse3]"
+      if: linux
     - bkpyvenv seal {{prefix}} borg borgfs
 
 provides:
@@ -40,6 +46,9 @@ test:
     # borg test fixture
   script:
     - borg --version | grep "^borg {{version}}"
+    # mounting needs /dev/fuse, which CI containers lack; check borg found its FUSE binding
+    - run: "borg debug info | grep 'fuse: pyfuse3'"
+      if: linux
     - borg init --encryption=none test-repo
     - borg create --compression zstd test-repo::test-archive $FIXTURE
     - borg list test-repo | grep "test-archive"
