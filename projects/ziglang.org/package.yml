@@ -1,9 +1,12 @@
 distributable:
-  url: https://github.com/ziglang/zig/archive/refs/tags/{{version}}.tar.gz
+  url: https://ziglang.org/download/{{version}}/zig-{{version}}.tar.xz
   strip-components: 1
 
+# the github mirror stopped at 0.15.2 (zig moved to codeberg); releases are
+# still listed in the download index
 versions:
-  github: ziglang/zig/tags
+  url: https://ziglang.org/download/index.json
+  match: /(?<=download\/)\d+\.\d+\.\d+(?=\/zig-\d)/
 
 warnings:
   - vendored
@@ -46,7 +49,9 @@ build:
     - cp -a zig-${PLATFORM}-{{ version }}/lib "{{ prefix }}"
 
 test:
+  - test "$(zig version)" = "{{version}}"
   - run: zig build-exe $FIXTURE --name hello
+    if: <0.15
     fixture:
       extname: zig
       content: |
@@ -54,6 +59,15 @@ test:
         pub fn main() !void {
             const stdout = std.io.getStdOut().writer();
             try stdout.print("Hello, world!", .{});
+        }
+  - run: zig build-exe $FIXTURE --name hello
+    if: '>=0.15'
+    fixture:
+      extname: zig
+      content: |
+        const std = @import("std");
+        pub fn main() !void {
+            std.log.info("Hello, world!", .{});
         }
   - ./hello
 

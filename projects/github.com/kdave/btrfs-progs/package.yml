@@ -9,7 +9,7 @@ platforms:
   - linux
 
 dependencies:
-  python.org: ~3.11
+  python.org: ~3.14
   sourceforge.net/e2fsprogs: ^1.47
   oberhumer.com/lzo: ^2.10
   systemd.io: ^255 # for libudev
@@ -23,12 +23,10 @@ runtime:
 
 build:
   dependencies:
-    sphinx-doc.org: '*'
-    gnu.org/autoconf: '*'
-    gnu.org/automake: '*'
-    gnu.org/libtool: '*'
+    gnu.org/autoconf: "*"
+    gnu.org/automake: "*"
+    gnu.org/libtool: "*"
   script:
-    - sed -i '/sphinx_rtd_theme/s/^/#/' Documentation/conf.py
     - ./autogen.sh
     - ./configure $ARGS
     - make --jobs {{hw.concurrency}} install V=1 udevdir={{prefix}}/lib/udev
@@ -36,6 +34,7 @@ build:
   env:
     ARGS:
       - --disable-debug
+      - --disable-documentation
       - --disable-dependency-tracking
       - --prefix={{prefix}}
       - --libdir={{prefix}}/lib

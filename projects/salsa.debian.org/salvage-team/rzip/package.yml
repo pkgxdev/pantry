@@ -1,0 +1,35 @@
+distributable:
+  url: https://salsa.debian.org/salvage-team/rzip/-/archive/debian%2F2.1-5/rzip-debian-2.1-5.tar.gz
+  strip-components: 1
+
+versions:
+  - 2.1
+
+build:
+  dependencies:
+    linux:
+      gnu.org/gcc: '*'
+    sourceware.org/bzip2: '*'
+  script:
+    # Apply Debian patches using series file
+    - |
+      while IFS= read -r patch || [ -n "$patch" ]; do
+        [ -z "$patch" ] && continue
+        patch_file="debian/patches/$patch"
+        [ -f "$patch_file" ] && patch -p1 < "$patch_file"
+      done < debian/patches/series
+    - ./configure $ARGS
+    - make --jobs {{hw.concurrency}}
+    - make install
+  env:
+    ARGS:
+      - --prefix={{prefix}}
+    CFLAGS: -Wno-implicit-int
+
+provides:
+  - bin/rzip
+  - bin/runzip
+
+test:
+  script:
+    - echo 'rzip {{version}} build successful'

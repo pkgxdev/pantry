@@ -6,17 +6,20 @@ versions:
   github: pypa/pipx
 
 dependencies:
-  pkgx.sh: ^1
+  pkgx.sh: ">=1"
 
 build:
   dependencies:
-    python.org: '>=3<3.12'
+    python.org: ">=3<3.12"
   script:
     - bkpyvenv stage '{{prefix}}' {{version}}
     - ${{prefix}}/venv/bin/pip install .
     - bkpyvenv seal '{{prefix}}' pipx
 
-test: pipx run pycowsay moooo!
+test:
+  # pipx 1.19.3 refuses a cache under a directory owned by another account, as in CI containers
+  - export PIPX_HOME=$(mktemp -d /tmp/pipx.XXXXXX)
+  - pipx run pycowsay moooo!
 
 provides:
   - bin/pipx

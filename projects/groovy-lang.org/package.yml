@@ -26,7 +26,7 @@ build:
     - find bin -name '*.bat' -exec rm {} \;
     - mkdir -p "{{prefix}}"
     # 3.0.24 shipped with CRLF line endings, so we need to convert them to LF
-    - run: dos2unix *
+    - run: dos2unix * || true
       working-directory: bin
     - cp -a bin conf lib "{{prefix}}"
 
@@ -49,4 +49,4 @@ provides:
 test:
   - groovy --version
   - groovy --version | grep {{version}}
-  - grape install org.activiti activiti-engine 5.16.4 | grep "found org.activiti#activiti-engine;5.16.4"
+  - grape install org.activiti activiti-engine 5.16.4 2>&1 | grep "found org.activiti#activiti-engine;5.16.4"

@@ -6,36 +6,35 @@ versions:
   github: borgbackup/borg
 
 dependencies:
-  pkgx.sh: ^1
-  github.com/Cyan4973/xxHash: ^0.8.1
+  pkgx.sh: ">=1"
+  github.com/Cyan4973/xxHash: ^0.8
+  linux:
+    github.com/libfuse/libfuse: ^3 # for borg mount
 
 build:
   dependencies:
-    python.org: ^3.9
-    openssl.org: ^1.0
-    facebook.com/zstd: ^1.3.0
-    lz4.org: ^1.7.0
-    darwin:
-      macfuse.github.io: '*'
+    python.org: ^3.10
+    openssl.org: ^1.1
+    facebook.com/zstd: "*"
+    lz4.org: "*"
     linux:
-      kernel.org/linux-headers: ^5
       savannah.nongnu.org/acl: ^2.3.1
-      github.com/libfuse/libfuse: ^3
+      freedesktop.org/pkg-config: "*"
   env:
-    BORG_OPENSSL_PREFIX: '{{deps.openssl.org.prefix}}'
-    BORG_LIBLZ4_PREFIX: '{{deps.lz4.org.prefix}}'
-    BORG_LIBZSTD_PREFIX: '{{deps.facebook.com/zstd.prefix}}'
-    BORG_LIBXXHASH_PREFIX: '{{deps.github.com/Cyan4973/xxHash.prefix}}'
-    BORG_LIBACL_PREFIX: '{{deps.savannah.nongnu.org/acl.prefix}}'
-    PKG_CONFIG_PATH: '$PKG_CONFIG_PATH:{{deps.github.com/libfuse/libfuse.prefix}}/lib64/pkgconfig'
-    linux:
-      FUSE_PKG: pyfuse3
-    darwin:
-      FUSE_PKG: llfuse
+    # OSError: AF_UNIX path too long
+    TMPDIR: "$(mktemp -d)"
+    BORG_OPENSSL_PREFIX: "{{deps.openssl.org.prefix}}"
+    BORG_LIBLZ4_PREFIX: "{{deps.lz4.org.prefix}}"
+    BORG_LIBZSTD_PREFIX: "{{deps.facebook.com/zstd.prefix}}"
+    BORG_LIBXXHASH_PREFIX: "{{deps.github.com/Cyan4973/xxHash.prefix}}"
+    BORG_LIBACL_PREFIX: "{{deps.savannah.nongnu.org/acl.prefix}}"
   script:
     - bkpyvenv stage {{prefix}} {{version}}
     - ${{prefix}}/venv/bin/pip install -r requirements.d/development.txt
-    - ${{prefix}}/venv/bin/pip install .[$FUSE_PKG]
+    - run: ${{prefix}}/venv/bin/pip install .
+      if: darwin
+    - run: ${{prefix}}/venv/bin/pip install ".[pyfuse3]"
+      if: linux
     - bkpyvenv seal {{prefix}} borg borgfs
 
 provides:
@@ -47,6 +46,9 @@ test:
     # borg test fixture
   script:
     - borg --version | grep "^borg {{version}}"
+    # mounting needs /dev/fuse, which CI containers lack; check borg found its FUSE binding
+    - run: "borg debug info | grep 'fuse: pyfuse3'"
+      if: linux
     - borg init --encryption=none test-repo
     - borg create --compression zstd test-repo::test-archive $FIXTURE
     - borg list test-repo | grep "test-archive"
@@ -54,5 +56,3 @@ test:
     # note that the extract path is a full subdirectory based on the original
     # absolute path of the fixture file
     - test "# borg test fixture" = "$(cat .$FIXTURE)"
-    - mkdir mnt && borgfs mount test-repo mnt
-    - test -f mnt/test-repo/test-archive/$FIXTURE
