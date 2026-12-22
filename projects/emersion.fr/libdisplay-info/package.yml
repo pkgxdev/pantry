@@ -1,0 +1,42 @@
+distributable:
+  # the release tarballs are behind gitlab.freedesktop.org's bot check (403)
+  url: git+https://gitlab.freedesktop.org/emersion/libdisplay-info
+  ref: ${{version}}
+
+display-name: libdisplay-info
+
+versions:
+  gitlab: gitlab.freedesktop.org:emersion/libdisplay-info
+
+# links with a GNU ld version script, which ld64 rejects
+platforms: [linux]
+
+build:
+  dependencies:
+    freedesktop.org/pkg-config: "*"
+    github.com/vcrhonek/hwdata: "*"
+    mesonbuild.com: ">=0.57"
+    ninja-build.org: ">=1.8.2"
+  script:
+    - meson setup build $ARGS
+    - meson compile -C build --jobs {{ hw.concurrency }}
+    - meson install -C build
+  env:
+    ARGS:
+      - --buildtype=release
+      - --prefix={{prefix}}
+      - --libdir=lib
+
+provides:
+  - bin/di-edid-decode
+
+test:
+  # a minimal conformant EDID 1.4 block: header, chromaticity, 1080p timing,
+  # three dummy descriptors, checksum
+  - printf '\000\377\377\377\377\377\377\000\101\320\001\000\000\000\000\000\001\042\001\004\200\000\000\170\012' >edid
+  - printf '\356\221\243\124\114\231\046\017\120\124\000\000\000' >>edid
+  - printf '\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001\001' >>edid
+  - printf '\002\072\200\030\161\070\055\100\130\054\105\000\000\000\000\000\000\036' >>edid
+  - for i in 1 2 3; do printf '\000\000\000\020'; head -c 14 /dev/zero; done >>edid
+  - printf '\000\205' >>edid
+  - di-edid-decode edid | grep "Manufacturer.*PNP"
