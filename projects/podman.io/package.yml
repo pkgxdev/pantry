@@ -45,6 +45,11 @@ build:
         s_\(^var defaultHelperBinariesDir.*\)_\
         \1\n        "$BINDIR/../../../github.com/containers/gvisor-tap-vsock/v{{deps.github.com/containers/gvisor-tap-vsock.version.major}}/bin",_
 
+    # podman 6 falls back to libkrun, whose krunkit isn't packaged; vfkit is a
+    # dependency. CONTAINERS_MACHINE_PROVIDER and containers.conf still win.
+    - run: sed -i 's/ParseVMType(provider, define.LibKrun)/ParseVMType(provider, define.AppleHvVirt)/' pkg/machine/provider/platform_darwin.go
+      if: darwin
+
     - mkdir -p "{{ prefix }}"/bin
     - make --jobs {{ hw.concurrency }} podman-remote
 
@@ -66,6 +71,9 @@ build:
 test:
   - podman-remote -v | grep "podman-remote version {{ version }}"
   - (podman info 2>&1 || true) | grep "Cannot connect to Podman."
+
+  - run: podman machine info | grep -i 'vmtype. applehv'
+    if: darwin
 
   # won't run as root
   - if test $(id -g) = 0; then exit 0; fi
