@@ -74,6 +74,9 @@ build:
   script:
     # side-installed: the GTK stack pins openssl 1.1, so 3 can't be a dependency
     - pkgx +openssl.org^3
+    # only openssl/: the prefix also has flattened headers (err.h) that shadow libc's
+    - mkdir -p "$SRCROOT/ossl3"
+    - ln -sfn "{{pkgx.prefix}}/openssl.org/v3/include/openssl" "$SRCROOT/ossl3/openssl"
     - cmake -S .. $CMAKE_ARGS
     - cmake --build .
     - cmake --install .
@@ -110,7 +113,7 @@ build:
     # keep the static openssl 3 symbols from colliding with the stack's 1.1
     LDFLAGS: '$LDFLAGS -Wl,--exclude-libs,libssl.a:libcrypto.a'
     # gcc searches CPATH before -isystem, so 3's headers must lead or 1.1's win
-    CPATH: "{{pkgx.prefix}}/openssl.org/v3/include:$CPATH"
+    CPATH: "$SRCROOT/ossl3:$CPATH"
     CFLAGS:
       - -Wno-int-conversion
 
