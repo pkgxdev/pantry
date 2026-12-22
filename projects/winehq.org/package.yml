@@ -30,14 +30,15 @@ distributable:
 #   wine-X.Y       — dev release (lives at dl.winehq.org/.../X.x/)
 #   wine-X.0-rcN   — release candidates
 #
-# We list ONLY stable major-version directories from the dl.winehq.org
-# index, then semver-sort to pick the latest. URL mode is required:
-# brewkit's `github:` mode silently ignores `match:`, so we can't use
-# it to filter dev releases out of the tag list.
+# Read tags, not the download index: the X.0/ directory appears with the first
+# release candidate, long before wine-X.0.tar.xz exists.
 versions:
-  url: https://dl.winehq.org/wine/source/
-  match: /\d{2,}\.0\//
-  strip: /\//
+  gitlab: gitlab.winehq.org:wine/wine/tags
+  strip: /^wine-/
+  ignore:
+    - /-rc\d+$/
+    - /^\d+\.[1-9]\d*$/ # dev releases
+    - /^\d{8}$/ # 2005-era date tags, which would sort highest
 
 # Pilot scope: linux/x86-64 only. Once the integration with
 # brewkit#346 lands, expanding to linux/aarch64 + darwin/* is
