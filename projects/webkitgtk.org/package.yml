@@ -80,7 +80,8 @@ build:
     - mkdir -p "$SRCROOT/ossl3"
     - ln -sfn "{{pkgx.prefix}}/openssl.org/v3/include/openssl" "$SRCROOT/ossl3/openssl"
     - cmake -S .. $CMAKE_ARGS
-    - cmake --build .
+    # unified sources can exhaust memory at full parallelism; finish what was killed
+    - cmake --build . || cmake --build . -j 4
     - cmake --install .
   env:
     CMAKE_ARGS:
@@ -88,6 +89,9 @@ build:
       - -DCMAKE_BUILD_TYPE=Release
       - -DOPENSSL_ROOT_DIR="{{pkgx.prefix}}/openssl.org/v3"
       - -DOPENSSL_USE_STATIC_LIBS=ON
+      # gdk-pixbuf drags in ijg.org, which lacks the turbo-only symbols skia needs
+      - -DJPEG_INCLUDE_DIR="{{deps.libjpeg-turbo.org.prefix}}/include"
+      - -DJPEG_LIBRARY="{{deps.libjpeg-turbo.org.prefix}}/lib/libjpeg.so"
       - -GNinja
       - -DPORT=GTK
       - -DENABLE_BUBBLEWRAP_SANDBOX=OFF
@@ -115,7 +119,7 @@ build:
     # keep the static openssl 3 symbols from colliding with the stack's 1.1
     LDFLAGS: '$LDFLAGS -Wl,--exclude-libs,libssl.a:libcrypto.a'
     # gcc searches CPATH before -isystem, so 3's headers must lead or 1.1's win
-    CPATH: "$SRCROOT/ossl3:$CPATH"
+    CPATH: "$SRCROOT/ossl3:{{deps.libjpeg-turbo.org.prefix}}/include:$CPATH"
     CFLAGS:
       - -Wno-int-conversion
 
