@@ -135,4 +135,15 @@ provides:
     - bin/swift-test
     - bin/swiftc
 
-test: swift --version
+test:
+  - swift --version
+  # compile and run something: a toolchain can report its version and still not build
+  # unlike /usr/bin/swiftc, ours doesn't locate the SDK itself
+  # (without SDKROOT: `ld: library 'System' not found`)
+  - run:
+      - export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+      - swiftc $FIXTURE -o hello
+      - test "$(./hello)" = "Hello from Swift"
+    fixture:
+      extname: swift
+      content: print("Hello from Swift")
