@@ -1,0 +1,64 @@
+distributable:
+  url: https://github.com/garden-io/garden/archive/refs/tags/{{version}}.tar.gz
+  strip-components: 1
+
+versions:
+  github: garden-io/garden
+
+provides:
+  - bin/garden
+
+dependencies:
+  nodejs.org: ^22.17.1
+  git-scm.org: "*" # garden versions your files with git
+
+build:
+  dependencies:
+    npmjs.com: "*"
+  # native addons come prebuilt and self-contained from npm, and walking all of
+  # node_modules to rewrite library paths takes ages
+  skip:
+    - fix-machos
+    - fix-patchelf
+  script:
+    # not upstream's `dist`, which bundles node into one big binary
+    # one dependency is a git fork, pinned by ssh url; fetch it over https
+    - git config --global url.https://github.com/.insteadOf ssh://git@github.com/
+    - npm ci --allow-git=all
+    # its doc generator refuses to run outside a git repository
+    - git init -q
+    - npm run build
+    # imported at runtime but only listed for development, so keep it through the prune
+    - mv node_modules/utility-types ..
+    - npm prune --omit=dev
+    - mv ../utility-types node_modules/
+    - mkdir -p {{prefix}}/libexec {{prefix}}/bin
+    - cp -a package.json node_modules cli core sdk plugins static {{prefix}}/libexec/
+    - ln -s ../libexec/cli/bin/garden.js {{prefix}}/bin/garden
+
+test:
+  env:
+    GARDEN_DISABLE_ANALYTICS: "true"
+    GARDEN_DISABLE_VERSION_CHECK: "true"
+  script:
+    - git init -q
+    - run:
+        - cp $FIXTURE project.garden.yml
+        - garden run hello 2>&1 | tee out
+      fixture:
+        content: |
+          apiVersion: garden.io/v2
+          kind: Project
+          name: pkgx
+          environments:
+            - name: default
+          providers: []
+          ---
+          kind: Run
+          type: exec
+          name: hello
+          spec:
+            command: [sh, -c, 'echo "sum is $((40 + 2))"']
+    - grep 'sum is 42' out
+    - garden version 2>&1 | tee out
+    - grep '^garden version:[[:space:]]{{version}}' out # the path alone names it too
