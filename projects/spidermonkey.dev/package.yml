@@ -10,11 +10,12 @@ versions:
   strip: /esr$/
 
 dependencies:
-  mozilla.org/nspr: '>=4.10'
   # sourceware.org/libffi: '>3.0.9'
-  unicode.org: '>=76.1'
-  zlib.net: '>=1.2.3'
   linux:
+    # macOS uses the bundled copies of these
+    mozilla.org/nspr: '>=4.10'
+    unicode.org: '>=76.1'
+    zlib.net: '>=1.2.3'
     gnu.org/gcc/libstdcxx: 14
 
 build:
@@ -32,7 +33,6 @@ build:
         ac_add_options --prefix={{prefix}}
         ac_add_options --disable-tests
         ac_add_options --enable-strip
-        ac_add_options --with-system-zlib
         ac_add_options --disable-debug-symbols
         ac_add_options --enable-js-shell
         ac_add_options --enable-jit
@@ -45,6 +45,7 @@ build:
       prop: |
         ac_add_options --with-system-nspr
         ac_add_options --with-system-icu
+        ac_add_options --with-system-zlib
       if: linux # mach rejects these on macOS
     - ./mach build --jobs {{ hw.concurrency }}
     - ./mach install
