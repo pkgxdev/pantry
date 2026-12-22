@@ -24,6 +24,10 @@ versions:
 dependencies:
   openssl.org: ">=1.1"
   invisible-island.net/ncurses: "*"
+  # observer, debugger et al. (#6077). Not on linux, where it would pull
+  # GTK into every erlang install.
+  darwin:
+    wxwidgets.org: ~3.4
   linux/x86-64:
     gnu.org/gcc/libstdcxx: "*"
 
@@ -39,6 +43,14 @@ build:
   script:
     - run: ARGS="$ARGS --enable-hipe"
       if: <26
+    # OTP doesn't know wx 3.4 yet: drop the constants it removed, and cast the
+    # ones that became an enum
+    - run: sed -i -E
+        -e '/make_int\(wxSTC_(CSS_MEDIA|VISUALPROLOG_(CHARACTER|CHARACTER_ESCAPE_ERROR|CHARACTER_TOO_MANY|STRING_EOL_OPEN|STRING_VERBATIM|STRING_VERBATIM_EOL|STRING_VERBATIM_SPECIAL))\)/d'
+        -e 's/make_int\((wxPreviewFrame_[A-Za-z]+)\)/make_int((int)\1)/'
+        lib/wx/c_src/gen/wxe_init.cpp
+      if: darwin
+
     - ./configure $ARGS
     - make -j {{hw.concurrency}}
     - make install
@@ -97,6 +109,11 @@ test:
     - epmd -kill || true
     - epmd -daemon -address 127.0.0.1 -relaxed_command_check
     - env -u ERL_ROOTDIR erl -version
+    # the wx driver is a NIF, so erl_ddll refuses it with no_driver_init, but only
+    # once it and every wx library it links have loaded. Not wx:new(): that hangs
+    # on a runner with no GUI session.
+    - run: erl -noshell -eval '{error, no_driver_init} = erl_ddll:load_driver(code:lib_dir(wx) ++ "/priv", "wxe_driver"), halt().'
+      if: darwin
     - run: test "$(escript $FIXTURE 10)" = "factorial 10 = 3628800"
       fixture:
         extname: erl
