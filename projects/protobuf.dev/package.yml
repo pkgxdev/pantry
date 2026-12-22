@@ -24,6 +24,8 @@ build:
     # bazel pin; re2/protobuf/grpc must share one line. Older bottles were
     # published against 20250127 and 20250512; new builds use this line.
     abseil.io: ^20260526
+    linux:
+      gnu.org/gcc/libstdcxx: ^14 # the libstdc++ abseil.io is built with
   working-directory: build
   script:
     # cmake really doesn't like this with new xcode
@@ -42,8 +44,13 @@ build:
       working-directory: ${{prefix}}/bin
   env:
     linux:
-      # ld.lld: error: undefined reference due to --no-allow-shlib-undefined
-      LDFLAGS: $LDFLAGS -Wl,--allow-shlib-undefined
+      # abseil.io is built with GCC, and libprotobuf imports some of its
+      # explicitly instantiated templates. clang 18+ names those differently
+      # (`Tn` mangling), so ask for the GCC-compatible names. Don't reach for
+      # --allow-shlib-undefined: it ships the missing symbols to consumers.
+      CXXFLAGS: $CXXFLAGS -fclang-abi-compat=17
+      # link that libstdc++, not the older one in the build image
+      LDFLAGS: $LDFLAGS -L{{deps.gnu.org/gcc/libstdcxx.prefix}}/lib
     ARGS:
       - -Dprotobuf_BUILD_LIBPROTOC=ON
       - -Dprotobuf_BUILD_SHARED_LIBS=ON
@@ -61,16 +68,44 @@ provides:
   - bin/protoc
 
 test:
-  - run: cp $FIXTURE test.proto
-    fixture:
-      extname: proto
-      content: |
-        syntax = "proto3";
-        package test;
-        message TestCase {
-          string name = 4;
-        }
-        message Test {
-          repeated TestCase case = 1;
-        }
-  - protoc test.proto --cpp_out=.
+  dependencies:
+    freedesktop.org/pkg-config: ^0
+    abseil.io: ^20260526 # the line this was built against, see build deps
+    linux:
+      gnu.org/gcc: ^14 # abseil.io's compiler; clang picks up the image's older libstdc++
+  env:
+    linux:
+      CXX: g++
+    darwin:
+      CXX: c++
+  script:
+    - run: cp $FIXTURE test.proto
+      fixture:
+        extname: proto
+        content: |
+          syntax = "proto3";
+          package test;
+          message TestCase {
+            string name = 4;
+          }
+          message Test {
+            repeated TestCase case = 1;
+          }
+    - protoc test.proto --cpp_out=.
+    # linking a program is what catches symbols libprotobuf imports but nobody has
+    - run:
+        - cp $FIXTURE link.cc
+        - $CXX -std=c++17 link.cc -o link $(pkg-config --cflags --libs protobuf)
+        - ./link
+      fixture:
+        extname: cc
+        content: |
+          #include <google/protobuf/wrappers.pb.h>
+
+          int main() {
+            google::protobuf::StringValue in, out;
+            in.set_value("ok");
+            std::string wire;
+            if (!in.SerializeToString(&wire) || !out.ParseFromString(wire)) return 1;
+            return out.value() == "ok" ? 0 : 1;
+          }
