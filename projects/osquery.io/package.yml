@@ -1,0 +1,67 @@
+# a git checkout: osquery's CMake fetches its own dependencies as submodules
+distributable:
+  url: git+https://github.com/osquery/osquery
+  ref: "{{version}}"
+
+versions:
+  github: osquery/osquery
+
+provides:
+  - bin/osqueryd
+  - bin/osqueryi
+
+build:
+  dependencies:
+    cmake.org: ^3
+    python.org: ^3
+    gnu.org/bison: "*"
+    github.com/westes/flex: "*"
+    git-scm.org: "*"
+    linux:
+      curl.se: "*"
+      gnu.org/coreutils: "*" # sha256sum
+      perl.org: "*" # its openssl build needs the core modules
+      gnu.org/binutils: "*" # see below
+  # nothing of ours is linked in
+  skip: fix-patchelf
+  script:
+    # it compiles its own openssl, zlib, sqlite and friends; keep ours out of
+    # their way
+    - unset CPATH LIBRARY_PATH CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
+    # linux has to use upstream's toolchain: clang with an old glibc sysroot
+    - run:
+        - unset CC CXX CPP LD
+        - curl -fLSsO https://github.com/osquery/osquery-toolchain/releases/download/1.2.0/$TOOLCHAIN.tar.xz
+        - echo "$TOOLCHAIN_SHA256  $TOOLCHAIN.tar.xz" | sha256sum -c
+        - tar xJf $TOOLCHAIN.tar.xz
+      if: linux
+    # the aarch64 toolchain's GNU binutils want a newer glibc than the builders have
+    - run:
+        - for t in ar as nm objcopy objdump ranlib readelf size strings strip; do
+        - ln -sf {{deps.gnu.org/binutils.prefix}}/bin/$t osquery-toolchain/usr/bin/$t
+        - done
+      if: linux/aarch64
+    - cmake -S . -B out $CMAKE_ARGS
+    - cmake --build out --parallel {{ hw.concurrency }}
+    - install -d {{prefix}}/bin
+    - install out/osquery/osqueryd {{prefix}}/bin/osqueryd
+    # the same program: its name picks the interactive shell
+    - ln -s osqueryd {{prefix}}/bin/osqueryi
+  env:
+    CMAKE_ARGS:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DOSQUERY_VERSION={{version}}
+    linux:
+      CMAKE_ARGS:
+        - -DOSQUERY_TOOLCHAIN_SYSROOT=$SRCROOT/osquery-toolchain
+    linux/x86-64:
+      TOOLCHAIN: osquery-toolchain-1.2.0-x86_64
+      TOOLCHAIN_SHA256: 5f9755ea9c7306ada1710674b6e61202252883e01f7adc45a2dc602555c05a87
+    linux/aarch64:
+      TOOLCHAIN: osquery-toolchain-1.2.0-aarch64
+      TOOLCHAIN_SHA256: 82f7f00b0a565416ee2213419c5697108af6694a732971a4231c2491f4270269
+
+test:
+  - |
+    osqueryi --json 'select version from osquery_info' 2>&1 | tee out
+  - grep '"version":"{{version}}"' out
