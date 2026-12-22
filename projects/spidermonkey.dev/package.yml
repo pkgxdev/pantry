@@ -9,22 +9,22 @@ versions:
   match: /\d+\.\d+(\.\d+)esr/
   strip: /esr$/
 
+# macOS needs a newer SDK (26.5) and linker than the builders have
+platforms: [linux]
+
 dependencies:
+  mozilla.org/nspr: '>=4.10'
   # sourceware.org/libffi: '>3.0.9'
-  linux:
-    # macOS uses the bundled copies of these
-    mozilla.org/nspr: '>=4.10'
-    unicode.org: '>=76.1'
-    zlib.net: '>=1.2.3'
-    gnu.org/gcc/libstdcxx: 14
+  unicode.org: '>=76.1'
+  zlib.net: '>=1.2.3'
+  gnu.org/gcc/libstdcxx: 14
 
 build:
   dependencies:
     mozilla.org/cbindgen: '>=0.27.0'
     python.org: '>=3<3.14'
     rust-lang.org: '>=1.82'
-    linux:
-      gnu.org/gcc: 14 # the builder's libstdc++ is too old
+    gnu.org/gcc: 14 # the builder's libstdc++ is too old
   script:
     - sed -i '$i#define XP_UNIX' js/src/js-config.h.in
     - run: cp $PROP mozconfig
@@ -33,6 +33,9 @@ build:
         ac_add_options --prefix={{prefix}}
         ac_add_options --disable-tests
         ac_add_options --enable-strip
+        ac_add_options --with-system-zlib
+        ac_add_options --with-system-nspr
+        ac_add_options --with-system-icu
         ac_add_options --disable-debug-symbols
         ac_add_options --enable-js-shell
         ac_add_options --enable-jit
@@ -41,18 +44,11 @@ build:
         # ac_add_options --with-system-ffi
         ac_add_options --enable-optimize
         ac_add_options --disable-jemalloc
-    - run: cat $PROP >>mozconfig
-      prop: |
-        ac_add_options --with-system-nspr
-        ac_add_options --with-system-icu
-        ac_add_options --with-system-zlib
-      if: linux # mach rejects these on macOS
     - ./mach build --jobs {{ hw.concurrency }}
     - ./mach install
   env:
-    linux:
-      CC: gcc
-      CXX: g++
+    CC: gcc
+    CXX: g++
 
 provides:
   - bin/js{{version.major}}
