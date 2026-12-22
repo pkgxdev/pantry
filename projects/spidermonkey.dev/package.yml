@@ -14,12 +14,16 @@ dependencies:
   # sourceware.org/libffi: '>3.0.9'
   unicode.org: '>=76.1'
   zlib.net: '>=1.2.3'
+  linux:
+    gnu.org/gcc/libstdcxx: 14
 
 build:
   dependencies:
     mozilla.org/cbindgen: '>=0.27.0'
     python.org: '>=3<3.14'
     rust-lang.org: '>=1.82'
+    linux:
+      gnu.org/gcc: 14 # the builder's libstdc++ is too old
   script:
     - sed -i '$i#define XP_UNIX' js/src/js-config.h.in
     - run: cp $PROP mozconfig
@@ -41,6 +45,10 @@ build:
         ac_add_options --disable-jemalloc
     - ./mach build --jobs {{ hw.concurrency }}
     - ./mach install
+  env:
+    linux:
+      CC: gcc
+      CXX: g++
 
 provides:
   - bin/js{{version.major}}
