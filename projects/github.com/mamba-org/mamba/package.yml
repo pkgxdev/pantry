@@ -1,54 +1,100 @@
-# You may notice that this bottle named "mamba-org" refers to conda-forge github repo
-# This is intentional and not an error
+# The project is named for mamba-org, but what ships here is conda-forge's
+# Miniforge: conda and mamba with conda-forge as the default channel.
+#
+# It lives under {{prefix}}/miniforge so that its python, pip, openssl and so on
+# stay off the PATH; only the wrappers in bin/ and condabin/ are exposed.
 
-# cask: https://github.com/Homebrew/homebrew-cask/blob/c6e8fd99bdfd5ec217ff3b53505f42214f5cba58/Casks/mambaforge.rb
-
-distributable:
-  url: https://github.com/conda-forge/miniforge/archive/refs/tags/22.11.1-4.tar.gz #FIXME UGLY HACK, NEED TO MOVE '-4' TO versions.anytext 
-  strip-components: 1
+distributable: ~
 
 versions:
-  - "22.11.1.4"
+  github: conda-forge/miniforge/releases/tags
+  strip: /-\d+$/
+
+warnings:
+  - vendored
 
 build:
   dependencies:
-    aria2.github.io: '1.36' #FIXME aria2 has heavier dependencies than curl,
-                            # ^ when this package is more stable and we no longer need fast local iteration,
-                            # ^ look into swapping it for curl
-  script: |
-    #FIXME mamba provides sha256 signatures, should we check against them before building?
-    #      ^ https://github.com/conda-forge/miniforge/releases
-
-    # download mamba installation script
-    aria2c -c -o mamba.sh "https://github.com/conda-forge/miniforge/releases/download/22.11.1-4/Mambaforge-22.11.1-4-$PLATFORM.sh"
-
-    # install mamba
-    chmod +x mamba.sh
-    ./mamba.sh $ARGS
-
-    fix-shebangs.ts {{prefix}}/bin/*
-
-    #FIXME: add caveats
-    # Please run the following to setup your shell:
-    # mamba init "$(basename "${SHELL}")"   # updates your .zshrc or .bashrc to make mamba & conda usable
-
+    curl.se: '*'
   env:
-    # env-dependent vars
-    darwin/aarch64: {PLATFORM: MacOSX-arm64}
-    darwin/x86-64:  {PLATFORM: MacOSX-x86_64}
-    linux/aarch64:  {PLATFORM: Linux-aarch64}
-    linux/x86-64:   {PLATFORM: Linux-x86_64}
-    # mamba install args 
-    ARGS:
-      - -b                 # skip interactive - accept all licence agreements
-      - -s                 # skip running pre/post-link/install scripts
-      - -u                 # update if already installed 
-      - -p {{prefix}}      # prefix - where to install
+    URL: https://github.com/conda-forge/miniforge/releases/download
+    darwin/aarch64:
+      PLATFORM: MacOSX-arm64
+    darwin/x86-64:
+      PLATFORM: MacOSX-x86_64
+    linux/aarch64:
+      PLATFORM: Linux-aarch64
+    linux/x86-64:
+      PLATFORM: Linux-x86_64
+  script:
+    # upstream respins a release as -1, -2, …: take the newest
+    - run:
+        - for n in 9 8 7 6 5 4 3 2 1 0; do
+        - if curl -fLo miniforge.sh "$URL/{{version}}-$n/Miniforge3-{{version}}-$n-$PLATFORM.sh"; then break; fi
+        - done
+        - test -f miniforge.sh
+    - bash miniforge.sh -b -p {{prefix}}/miniforge
 
-test: |
-  mamba --version
-  conda --version
+    # conda's scripts name the build prefix in their shebangs. `env python`
+    # won't do: after `conda activate` it finds the env's python (#413)
+    - run: |
+        for f in bin/* condabin/* sbin/* libexec/*; do
+          [ -f "$f" ] && [ ! -L "$f" ] || continue
+          line=$(head -n1 "$f" | LC_ALL=C tr -d '\0')
+          case "$line" in
+            "#!{{prefix}}/miniforge/bin/python"*) ;;
+            *) continue ;;
+          esac
+          python=${line##*/}
+          case "$f" in bin/*) ;; *) python=../bin/$python ;; esac
+          { sed "s|@PYTHON@|$python|" $PROP; tail -n +2 "$f"; } > rewritten
+          cat rewritten > "$f"
+        done
+        rm rewritten
+      prop: |
+        #!/bin/sh
+        ''''exec "$(dirname -- "$(readlink -f -- "$0")")/@PYTHON@" "$0" "$@" # '''
+      working-directory: ${{prefix}}/miniforge
+
+    # keep environments and downloads out of the versioned install
+    - run: cat $PROP >> .condarc
+      prop: |
+        envs_dirs:
+          - ~/.conda/envs
+        pkgs_dirs:
+          - ~/.conda/pkgs
+      working-directory: ${{prefix}}/miniforge
+    - rm -rf {{prefix}}/miniforge/pkgs
+
+    - run:
+        - mkdir -p bin condabin
+        - for cmd in bin/mamba bin/conda condabin/conda; do
+        - sed "s|@TARGET@|$cmd|" $PROP > $cmd
+        - chmod +x $cmd
+        - done
+      prop: |
+        #!/bin/sh
+        exec "$(dirname -- "$(readlink -f -- "$0")")/../miniforge/@TARGET@" "$@"
+      working-directory: ${{prefix}}
+  # conda-forge binaries already relocate; rewriting them breaks signatures
+  skip:
+    - fix-machos
+    - fix-patchelf
 
 provides:
   - condabin/conda
   - bin/mamba
+
+test:
+  - mamba --version
+  - conda --version
+  # both tools, fetching over TLS from a relocated install (#413)
+  - mamba create --yes --name m1 isodate
+  - conda create --yes --name c1 isodate
+  - test -d "$HOME/.conda/envs/m1" && test -d "$HOME/.conda/envs/c1"
+  - eval "$(conda shell.bash hook)"
+  - conda activate c1
+  # installing from inside an env is what broke with an `env python` shebang
+  - conda install --yes six
+  - python -c 'import isodate, six'
+  - conda deactivate
