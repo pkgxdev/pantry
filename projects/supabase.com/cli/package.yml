@@ -19,6 +19,16 @@ build:
         - mkdir -p "{{ prefix }}"/bin
         - mv cli "{{ prefix }}"/bin/supabase
       if: "<3"
+    # 3.8 compiles ahead of time with tsrs, whose binary needs a newer glibc than
+    # our builders have. on linux, compile as upstream does when cross-building
+    - run:
+        - |
+          if test {{hw.platform}} = linux; then
+            sed -i 's/compileOptions }/bytecodeOptions }/; s/\.\.\.compileOptions(outfile)/...bytecodeOptions(outfile)/' build-binary.ts
+            grep -q '\.\.\.bytecodeOptions(outfile)' build-binary.ts
+          fi
+      working-directory: apps/cli/scripts
+      if: ">=3.8"
     # v3 rewrote the CLI in TypeScript; upstream ships a bun-compiled binary
     - run:
         - pnpm install --frozen-lockfile
