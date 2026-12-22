@@ -1,0 +1,53 @@
+# Quarto: scientific and technical publishing on pandoc. Repackages upstream's
+# release tarballs, which carry their own deno, pandoc, dart-sass, esbuild and
+# typst under bin/tools.
+
+distributable: ~
+
+versions:
+  github: quarto-dev/quarto-cli/releases/tags
+  strip: /^v/
+
+warnings:
+  - vendored
+
+build:
+  dependencies:
+    curl.se: '*'
+  env:
+    darwin:
+      ASSET: macos
+    linux/x86-64:
+      ASSET: linux-amd64
+    linux/aarch64:
+      ASSET: linux-arm64
+  script:
+    - mkdir -p {{prefix}}
+    - curl -Lfo quarto.tar.gz
+      "https://github.com/quarto-dev/quarto-cli/releases/download/{{version.tag}}/quarto-{{version}}-$ASSET.tar.gz"
+    - tar xzf quarto.tar.gz --strip-components=1 -C {{prefix}}
+  # prebuilt and (on darwin) signed: rewriting them breaks the bundled tools
+  skip:
+    - fix-machos
+    - fix-patchelf
+
+provides:
+  - bin/quarto
+
+test:
+  - test "$(quarto --version)" = "{{version}}"
+  # html goes through the bundled pandoc and dart-sass, pdf through typst
+  - run:
+      - cp $FIXTURE doc.qmd
+      - quarto render doc.qmd --to html
+      - grep -q 'Hello from Quarto</h1>' doc.html
+      - quarto render doc.qmd --to typst
+      - test "$(head -c 4 doc.pdf)" = "%PDF"
+    fixture:
+      extname: qmd
+      content: |
+        ---
+        title: Test
+        ---
+
+        # Hello from Quarto
