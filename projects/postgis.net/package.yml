@@ -34,10 +34,9 @@ dependencies:
 
 build:
   dependencies:
-    # xsltproc generates the function-comment SQL. Pin to the libxslt
-    # built against libxml2 2.13 (soname .so.2); 1.1.43+ needs libxml2
-    # 2.14 (.so.16), which conflicts with our libxml2 (cf. php.net).
-    gnome.org/libxslt: "<1.1.43"
+    # xsltproc generates the function-comment SQL; same pin as postgresql.org,
+    # whose libxml2 2.13 newer libxslt can't link
+    gnome.org/libxslt: =1.1.43
     linux:
       # PostgreSQL was bottled with clang and the extension inherits
       # clang-specific CFLAGS via `pg_config --cflags`; build with the
@@ -80,6 +79,8 @@ build:
       - --with-jsondir={{deps.github.com/json-c/json-c.prefix}}
       - --with-xml2config={{deps.gnome.org/libxml2.prefix}}/bin/xml2-config
     INSTALL_DIRS:
+      # pg bakes its own builder's path to install into pgxs
+      - INSTALL=install
       - bindir={{prefix}}/bin
       - docdir={{prefix}}/share/doc
       - mandir={{prefix}}/share/man
