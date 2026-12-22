@@ -25,6 +25,9 @@ build:
   script:
     # side-installed so openssl 3 stays out of the dependency graph
     - pkgx +openssl.org^3
+    # the vendored libpng reaches for classic Mac OS's <fp.h>
+    - run: sed -i.bak 's/ || defined(TARGET_OS_MAC)$//' deps/freetype/libpng/pngpriv.h
+      if: darwin
     - cargo install $ARGS --path=wezterm
     - cargo install $ARGS --path=wezterm-gui --no-default-features --features vendored-fonts
     - cargo install $ARGS --path=wezterm-mux-server
