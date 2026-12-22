@@ -1,0 +1,32 @@
+distributable:
+  url: https://github.com/codesoap/atto/archive/refs/tags/{{version.tag}}.tar.gz
+  strip-components: 1
+
+versions:
+  github: codesoap/atto
+
+build:
+  dependencies:
+    go.dev: ^1.26
+  env:
+    GO_LDFLAGS:
+      - -s
+      - -w
+    linux:
+      GO_LDFLAGS:
+        - -buildmode=pie
+  script:
+    - go build -v -trimpath -ldflags="${GO_LDFLAGS}" -o "{{ prefix }}"/bin/atto ./cmd/atto
+    - go build -v -trimpath -ldflags="${GO_LDFLAGS}" -o "{{ prefix }}"/bin/atto-safesign ./cmd/atto-safesign
+
+provides:
+  - bin/atto
+  - bin/atto-safesign
+
+test:
+  - test "$(atto -v)" = "{{version}}"
+  # atto-safesign has its own version string (1.4.1 in the v1.6.1 tag), so only check that it runs
+  - atto-safesign -v
+  # offline: derive the first address of a fixed seed (no node is contacted)
+  - out=$(echo 0000000000000000000000000000000000000000000000000000000000000000 | atto address)
+  - test "$out" = "nano_3i1aq1cchnmbn9x5rsbap8b15akfh7wj7pwskuzi7ahz8oq6cobd99d4r3b7"
