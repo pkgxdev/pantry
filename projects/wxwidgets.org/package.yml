@@ -34,6 +34,12 @@ build:
         rm wx-config
         ln -s ../lib/wx/config/$WX_CONFIG wx-config
       working-directory: ${{prefix}}/bin
+    # wx-config bakes in the build prefix, so nothing could compile against the
+    # bottle. Have it work the prefix out from its own location.
+    - run: sed -i -f $PROP $WX_CONFIG
+      prop: |
+        s|this_prefix:-{{prefix}}}|this_prefix:-$(cd "$(dirname "$(readlink -f "$0")")/../../.." \&\& pwd)}|
+      working-directory: ${{prefix}}/lib/wx/config
   env:
     linux:
       WX_CONFIG: gtk3-unicode-{{version.marketing}}
@@ -43,6 +49,7 @@ build:
     CONFIGURE_ARGS:
       - --prefix={{prefix}}
       - --enable-clipboard
+      - --enable-compat30 # erlang's wx refuses to build without it
       - --enable-controls
       - --enable-dataviewctrl
       - --enable-display
@@ -78,3 +85,12 @@ test:
   - wx-config --version
   # doesn't include components beyond patch.
   - wx-config --version | grep "{{version.marketing}}.{{version.patch}}"
+  - run:
+      - cp $FIXTURE t.cc
+      - c++ -std=c++17 t.cc -o t $(wx-config --cxxflags --libs base) -Wl,-rpath,{{pkgx.prefix}}
+      - ./t
+    fixture:
+      extname: cc
+      content: |
+        #include <wx/string.h>
+        int main() { return wxString("ok").length() == 2 ? 0 : 1; }
