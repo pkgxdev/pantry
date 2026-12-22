@@ -26,9 +26,21 @@ dependencies:
 build:
   dependencies:
     freedesktop.org/pkg-config: '*'
-  script: |
-    ./configure $ARGS
-    make --jobs {{ hw.concurrency }} install
+  script:
+    - ./configure $ARGS
+    - make --jobs {{ hw.concurrency }} install
+    - mkdir -p {{prefix}}/libexec
+    - mv {{prefix}}/bin/gm {{prefix}}/libexec/gm
+    # compiled-in config and module paths name the build prefix. not runtime.env:
+    # ImageMagick reads the same variables and aborts on our modules
+    - run: install -m755 $PROP {{prefix}}/bin/gm
+      prop: |
+        #!/bin/sh
+        P="$(cd "$(dirname "$0")/.." && pwd)"
+        export MAGICK_CONFIGURE_PATH="$P/lib/GraphicsMagick-{{version}}/config:$P/share/GraphicsMagick-{{version}}/config"
+        export MAGICK_CODER_MODULE_PATH="$P/lib/GraphicsMagick-{{version}}/modules-Q16/coders"
+        export MAGICK_FILTER_MODULE_PATH="$P/lib/GraphicsMagick-{{version}}/modules-Q16/filters"
+        exec "$P/libexec/gm" "$@"
   env:
     ARGS:
       - --prefix="{{prefix}}"
@@ -49,4 +61,7 @@ provides:
   - bin/gm
 
 test:
-  gm -version | grep {{version}}
+  - gm -version | grep {{version}}
+  - gm convert -size 16x12 gradient:red-blue a.png
+  - gm convert a.png a.jpg
+  - gm identify a.jpg | grep 'JPEG 16x12'
