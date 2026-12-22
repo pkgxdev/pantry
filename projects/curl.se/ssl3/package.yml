@@ -13,8 +13,11 @@ dependencies:
   curl.se/ca-certs: "*"
   zlib.net: ^1.2.11
   nghttp2.org: "*"
+  facebook.com/zstd: ^1
 
 build:
+  # namespaced api: curl/system.h, curl/options.h… must not land bare on CPATH
+  skip: flatten-includes
   script:
     - ./configure $ARGS
     - make --jobs {{ hw.concurrency }} install
@@ -27,10 +30,15 @@ build:
       # uses openssl’s certs (which we control)
       - --with-ca-fallback
       - --with-nghttp2
+      - --with-zstd
 
 test:
   - curl -i pkgx.sh
   - curl --proto '=https' --tlsv1.2 -sSf https://get-ghcup.haskell.org
+  - test ! -e {{prefix}}/include/system.h
+  # the host libzstd would mask an undeclared one; ours must be the one loaded
+  - run: ldd {{prefix}}/lib/libcurl.so | grep facebook.com/zstd
+    if: linux
 
 # provides:
 #   - bin/curl
