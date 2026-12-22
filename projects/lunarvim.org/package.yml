@@ -12,7 +12,7 @@ dependencies:
   python.org: ^3
   nodejs.org: '*'
   rust-lang.org/cargo: '*'
-  neovim.io: '*'
+  neovim.io: ~0.9 # 0.12 removed vim.tbl_add_reverse_lookup, which lvim 1.4 calls on start
 
 build:
   dependencies:
@@ -21,7 +21,6 @@ build:
   script:
     - ./utils/installer/install.sh -y -l
     - ./utils/installer/install_bin.sh
-    - ./utils/installer/install-neovim-from-release
 
     # {{prefix}}/share/lunarvim/lvim is a symlink to $SRCROOT
     - run: |
@@ -42,6 +41,10 @@ build:
 
 provides:
   - bin/lvim
-  - bin/nvim
 
-test: lvim -v | grep "NVIM"
+test:
+  - lvim -v | grep "NVIM"
+  # `-v` never loads LunarVim's lua; starting it does, and errors still exit 0
+  - lvim --headless "+lua print([[ready]])" +qa >log 2>&1
+  - grep ready log
+  - test -z "$(grep E5113 log)"
