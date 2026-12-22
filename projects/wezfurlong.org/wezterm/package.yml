@@ -11,20 +11,41 @@ dependencies:
   linux:
     freetype.org: '*'
     freedesktop.org/fontconfig: '*'
-    openssl.org: ^1.1
+    x.org/x11: '*'
+    x.org/xcb: '*'
+    x.org/xcb-util: '*'
+    freedesktop.org/xcb-util-image: '*'
+    xkbcommon.org: '*'
 
 build:
   dependencies:
     rust-lang.org: '>=1.71<1.78'
-    rust-lang.org/cargo: '*'
-  script: cargo install $ARGS
+    rust-lang.org/cargo: '<0.79' # newer cargo passes flags this rustc rejects
+    pkgx.sh: ">=1"
+  script:
+    # side-installed so openssl 3 stays out of the dependency graph
+    - pkgx +openssl.org^3
+    # the vendored libpng reaches for classic Mac OS's <fp.h>
+    - run: sed -i.bak 's/ || defined(TARGET_OS_MAC)$//' deps/freetype/libpng/pngpriv.h
+      if: darwin
+    - cargo install $ARGS --path=wezterm
+    - cargo install $ARGS --path=wezterm-gui --no-default-features --features vendored-fonts
+    - cargo install $ARGS --path=wezterm-mux-server
+    - cargo install $ARGS --path=strip-ansi-escapes
   env:
+    OPENSSL_DIR: "{{pkgx.prefix}}/openssl.org/v3"
+    OPENSSL_STATIC: "1"
+    darwin:
+      # the vendored zlib #defines fdopen to NULL on macOS, which breaks newer SDKs
+      CFLAGS: '$CFLAGS -Dfdopen=fdopen'
     ARGS:
       - --locked
-      - --path=wezterm
       - --root {{prefix}}
 
 provides:
   - bin/wezterm
+  - bin/wezterm-gui
+  - bin/strip-ansi-escapes
+  - bin/wezterm-mux-server
 
 test: test "$(wezterm --version)" = "wezterm {{version.tag}}"
