@@ -23,6 +23,8 @@ dependencies:
   curl.se/ca-certs: "*"
 
 build:
+  # flattened, include/err.h hides the system <err.h>
+  skip: flatten-includes
   dependencies:
     perl.org: 5
   script:
@@ -56,6 +58,7 @@ test:
   script:
     - echo "This is a test file" > in
     - openssl dgst -sha256 -out out ./in
+    - test ! -e "{{prefix}}/include/err.h"
 
     - run: test "$(cat ./out)" = "SHA2-256(./in)= $SAMPLE"
       if: ^3
