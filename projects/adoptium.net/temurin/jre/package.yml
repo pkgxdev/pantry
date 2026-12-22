@@ -1,0 +1,68 @@
+# Eclipse Adoptium's prebuilt JRE, repackaged. openjdk.org builds from source;
+# this is for people who want Temurin itself
+display-name: Temurin JRE
+
+distributable: ~
+
+# Adoptium's 25.0.5.1+2 is 25.0.5.1.2 here, 25.0.5+8 is 25.0.5.0.8 and 25+36 is
+# 25.0.0.0.36. the padding keeps a patch release above the one it patches
+versions:
+  - github: adoptium/temurin25-binaries/tags
+    transform: 'v => { const m = v.match(/^jdk-(\d+(?:\.\d+)*)\+(\d+)$/); if (m) return [...m[1].split("."), 0, 0, 0].slice(0, 4).concat(m[2]).join(".") }'
+  - github: adoptium/temurin21-binaries/tags
+    transform: 'v => { const m = v.match(/^jdk-(\d+(?:\.\d+)*)\+(\d+)$/); if (m) return [...m[1].split("."), 0, 0, 0].slice(0, 4).concat(m[2]).join(".") }'
+  - github: adoptium/temurin17-binaries/tags
+    transform: 'v => { const m = v.match(/^jdk-(\d+(?:\.\d+)*)\+(\d+)$/); if (m) return [...m[1].split("."), 0, 0, 0].slice(0, 4).concat(m[2]).join(".") }'
+  - github: adoptium/temurin11-binaries/tags
+    transform: 'v => { const m = v.match(/^jdk-(\d+(?:\.\d+)*)\+(\d+)$/); if (m) return [...m[1].split("."), 0, 0, 0].slice(0, 4).concat(m[2]).join(".") }'
+
+# no provides: openjdk.org owns `java` and friends, and a second claim makes
+# `pkgx java` fail. `pkgx +adoptium.net/temurin/jre java` would pull that one in
+# too, so use: pkgx +adoptium.net/temurin/jre -- sh -c 'java -version'
+
+runtime:
+  env:
+    JAVA_HOME: '{{prefix}}'
+
+build:
+  dependencies:
+    curl.se: "*"
+    gnu.org/coreutils: "*" # sha256sum
+  skip:
+    - fix-machos # already relocatable, and rewriting would break Adoptium's signature
+    - fix-patchelf # already uses $ORIGIN
+  script:
+    - run:
+        - V={{version.raw}}
+        - BUILD=${V##*.}
+        - NUM=${V%.*}
+        - NUM=${NUM%.0} # undo the padding
+        - NUM=${NUM%.0.0}
+        - FILE=OpenJDK{{version.major}}U-jre_${ARCH}_hotspot_${NUM}_${BUILD}.tar.gz
+        - URL=https://github.com/adoptium/temurin{{version.major}}-binaries/releases/download/jdk-${NUM}%2B${BUILD}/${FILE}
+        - curl -fLSsO "$URL"
+        - curl -fLSsO "$URL.sha256.txt"
+        - sha256sum -c "$FILE.sha256.txt"
+        - mkdir -p {{prefix}}
+        - tar xzf "$FILE"
+        - mv jdk*$JAVA_DIR/* {{prefix}}/
+  env:
+    darwin:
+      JAVA_DIR: /Contents/Home # the rest is macOS bundle metadata
+    darwin/aarch64:
+      ARCH: aarch64_mac
+    darwin/x86-64:
+      ARCH: x64_mac
+    linux/aarch64:
+      ARCH: aarch64_linux
+    linux/x86-64:
+      ARCH: x64_linux
+
+test:
+  script:
+    - '{{prefix}}/bin/java -XshowSettings:properties -version 2>&1 | tee out'
+    - grep 'java.vendor = Eclipse Adoptium' out
+    # a real job a runtime can do without a compiler
+    - '{{prefix}}/bin/keytool -genkeypair -keystore ks -storepass changeit -keyalg RSA -dname CN=pkgx -alias t'
+    - '{{prefix}}/bin/keytool -list -keystore ks -storepass changeit | tee out'
+    - grep PrivateKeyEntry out
