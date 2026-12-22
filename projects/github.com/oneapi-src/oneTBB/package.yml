@@ -54,6 +54,12 @@ build:
       working-directory: python
       if: linux
 
+    # 2023.3 replaced setup.py with a cmake template, which only cmake's
+    # TBB4PY build fills in
+    - run: sed 's/${CMAKE_PROJECT_VERSION}/{{version}}/' setup.py.in > setup.py
+      working-directory: ../python
+      if: '>=2023.3'
+
     - run: python3 -m pip install --prefix={{prefix}} .
       working-directory: ../python
 
