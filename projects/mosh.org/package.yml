@@ -7,14 +7,19 @@ versions:
   strip: /mosh-/
 
 dependencies:
-  protobuf.dev: 26.1.0
+  protobuf.dev: =37.1.0 # libprotobuf's file name carries the full version
+  abseil.io: ^20260526 # the line that protobuf is built against
   invisible-island.net/ncurses: 6
   zlib.net: 1.3
   linux:
     openssl.org: 3
+    gnu.org/gcc/libstdcxx: ^14 # abseil.io is built with it
 
 build:
   script:
+    # openssl's flattened include/err.h hides the system <err.h>
+    - run: sed -i 's|#include <err.h>|#include "/usr/include/err.h"|' src/frontend/mosh-server.cc
+      if: linux
     - ./configure $ARGS
     - make --jobs {{ hw.concurrency }} install
   env:
@@ -27,6 +32,15 @@ build:
       - -DNDEBUG
     CXXFLAGS:
       - -std=gnu++17
+    linux:
+      # abseil.io is built with GCC; match its symbol names
+      # (replaces the list above, so -std is repeated)
+      CXXFLAGS: -std=gnu++17 -fclang-abi-compat=17
+      # or clang links the builder's older libstdc++
+      LDFLAGS: $LDFLAGS -L{{deps.gnu.org/gcc/libstdcxx.prefix}}/lib
+      # the x86-64 openssl bottles lack openssl.pc, so name it here
+      OpenSSL_CFLAGS: -I{{deps.openssl.org.prefix}}/include
+      OpenSSL_LIBS: -L{{deps.openssl.org.prefix}}/lib
     darwin:
       LDFLAGS:
         # Avoid over-linkage to `abseil`.
