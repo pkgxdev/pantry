@@ -62,6 +62,9 @@ build:
 
   env:
     PCDIR: ${{prefix}}/lib/pkgconfig
+    # configure lets root set TERMINFO_DIRS only on a "multiuser" system, judged
+    # by /etc/passwd, which a bare build container fails
+    cf_cv_multiuser: "yes"
     ARGS:
       - --prefix={{ prefix }}
       - --enable-pc-files
@@ -97,6 +100,9 @@ test:
       if: linux
     - run: pkg-config --modversion tinfo | grep {{version.marketing}}
       if: linux
+
+    # CI's linux builders are root, which must still be able to point at terminfo
+    - env TERM=vt100 TERMINFO_DIRS={{prefix}}/share/terminfo tput cols
 
     # https://github.com/pkgxdev/pantry/issues/1658
     - tmux -c ls
