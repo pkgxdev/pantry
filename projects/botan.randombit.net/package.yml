@@ -1,0 +1,62 @@
+distributable:
+  url: https://botan.randombit.net/releases/Botan-{{version}}.tar.xz
+  strip-components: 1
+
+versions:
+  github: randombit/botan/tags
+  # 3.x only: 2.x is a different, incompatible API
+  match: /^3\.\d+\.\d+$/
+
+display-name: botan
+
+dependencies:
+  linux:
+    gnu.org/gcc/libstdcxx: 14
+
+build:
+  dependencies:
+    python.org: ~3.12
+    linux:
+      gnu.org/gcc: 14
+  script:
+    # botan sets no rpath, so bin/botan would not find its own lib. name the final
+    # install dir, not the +brewing one: brewkit's fix-ups make it relative
+    - LIBDIR=$(echo {{prefix}}/lib | sed 's/+brewing//')
+    - ./configure.py $ARGS --ldflags="$LDFLAGS -Wl,-rpath,$LIBDIR"
+    - make --jobs {{hw.concurrency}}
+    - make install
+  env:
+    ARGS:
+      - --prefix={{prefix}}
+      - --disable-static-library
+      - --without-documentation
+      - --no-install-python-module
+
+test:
+  dependencies:
+    freedesktop.org/pkg-config: '*'
+    linux:
+      gnu.org/gcc: 14
+  script:
+    - botan version | tee out
+    - grep -F {{version}} out
+    - printf abc > msg
+    - botan hash --algo=SHA-256 msg | tee out
+    - grep -i ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad out
+    # the C interface, found the way consumers find it
+    - run:
+        - cc $FIXTURE $(pkg-config --cflags --libs botan-3) -o ffi
+        - ./ffi | tee out
+      fixture:
+        extname: c
+        content: |
+          #include <botan/ffi.h>
+          #include <stdio.h>
+          int main(void) {
+            puts(botan_version_string());
+            return botan_ffi_supports_api(BOTAN_FFI_API_VERSION);
+          }
+    - grep -F {{version}} out
+
+provides:
+  - bin/botan
