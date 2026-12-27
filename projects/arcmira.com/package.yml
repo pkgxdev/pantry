@@ -18,7 +18,12 @@ dependencies:
 build:
   dependencies:
     npmjs.com: ^10
-  script: npm install --global --prefix={{prefix}} --install-links --ignore-scripts --offline --no-audit --no-fund .
+  script:
+    - npm install --global --prefix={{prefix}} --install-links --ignore-scripts --offline --no-audit --no-fund .
+    # the linux binaries need libcurl and glibc 2.34, without them the launcher runs node
+    - run: rm -r linux-x64 linux-arm64
+      working-directory: ${{prefix}}/lib/node_modules/arcmira/bin/native
+      if: linux
 
 test:
   - arcmira --version | grep -F '{{version}}'
