@@ -15,13 +15,21 @@ dependencies:
     # the vendored Ubuntu 22.04 binary links libssl.so.3 and libcurl
     curl.se/ssl3: "*"
     openssl.org: ^3
+    gnu.org/gcc/libstdcxx: 14 # libgcc_s for the bundled loader
 
 build:
   dependencies:
+    linux:
+      gnu.org/glibc: '>=2.35' # bundled, older distributions cannot run the binaries
   script:
     - curl -L "$DIST" | tar xzf - --strip-components=1
     - mkdir -p "{{prefix}}/bin"
     - cp -a bin/* "{{prefix}}/bin"
+    - run:
+        - mkdir -p {{prefix}}/lib/glibc
+        - cp -a {{deps.gnu.org/glibc.prefix}}/lib/glibc-*/*.so* {{prefix}}/lib/glibc/
+        - bklibcvenv seal {{prefix}} glibc
+      if: linux
   env:
     darwin/aarch64:
       DIST: https://fastdl.mongodb.org/osx/mongodb-macos-arm64-{{version}}.tgz
@@ -41,8 +49,6 @@ test:
   dependencies:
     mongodb.com/shell: "*"
     npmjs.com: "*"
-    linux:
-      crates.io/semverator: "*"
   script:
     # doesn't support macOS 13
     - run: |
@@ -50,14 +56,6 @@ test:
           exit 0
         fi
       if: darwin
-    # Mongo offers back to ubuntu20.04; we can't test on older versions due to libc issues
-    - run: |
-        LIBCV=$(getconf GNU_LIBC_VERSION | sed 's/^glibc //')
-        if ! semverator gt $LIBCV 2.30; then
-          echo "Skipping test on glibc $LIBCV"
-          exit 0
-        fi
-      if: linux
 
     - mkdir -p data/{db,log/mongodb}
     - run: mongod --dbpath data/db --logpath data/log/mongodb/mongo.log --port $PORT --fork
