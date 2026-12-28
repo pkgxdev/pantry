@@ -184,6 +184,7 @@ jobs:
           aws-region: us-east-1
 
       - name: import GPG key
+        shell: bash
         run: echo $GPG_PRIVATE_KEY |
           base64 -d |
           pkgx gpg --import --batch --yes
@@ -249,6 +250,7 @@ jobs:
         id: put
 
       - name: s3 put file listing
+        shell: bash
         if: ${{ matrix.compression == 'gz' }}
         id: files
         run: |
@@ -340,6 +342,7 @@ jobs:
       # the same source, so the first one to get here writes it, and nothing
       # overwrites it after
       - name: s3 put source
+        shell: bash
         run: |
           for file in extras/source*; do
             if ! test -e "$file"; then
@@ -350,7 +353,7 @@ jobs:
             key="$PROJECT/v$VERSION$ext"
             if $AWS s3api put-object --bucket "$BUCKET" --key "$key" --body "$file" --if-none-match '*' 2>err; then
               sum=$(sha256sum "$file" | cut -d' ' -f1)
-              echo "$sum  v$VERSION$ext" | $AWS s3 cp - "s3://$BUCKET/$key.sha256sum"
+              $AWS s3 cp - "s3://$BUCKET/$key.sha256sum" <<<"$sum  v$VERSION$ext"
             elif grep -qE 'PreconditionFailed|ConditionalRequestConflict' err; then
               echo "already mirrored: $key"
             else

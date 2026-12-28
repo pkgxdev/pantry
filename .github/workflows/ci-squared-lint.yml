@@ -1,0 +1,30 @@
+name: ci² lint
+run-name: ci² lint
+
+on:
+  pull_request:
+    paths:
+      - .github/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lint/${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  arbitre:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # for --changed-since
+      - uses: pkgxdev/setup@v5
+      # a rename breaks lines the PR did not touch, so errors are checked everywhere.
+      # the two ignored rules have older findings
+      - run: pkgx +shellcheck.net arbitre --profile correctness -i shellcheck -i missing-action-input
+      # only the lines this PR changes, so older findings don't block it
+      - run: pkgx +shellcheck.net arbitre --changed-since "origin/$BASE"
+        env:
+          BASE: ${{ github.base_ref }}
