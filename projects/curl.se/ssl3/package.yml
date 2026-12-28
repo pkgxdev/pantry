@@ -35,6 +35,8 @@ build:
     linux:
       ARGS:
         - --with-zstd
+        # distro-built binaries require CURL_OPENSSL_4, and warn on every run without it
+        - --enable-versioned-symbols
     darwin:
       ARGS:
         - --without-zstd
@@ -45,6 +47,8 @@ test:
   - test ! -e {{prefix}}/include/system.h
   # the host libzstd would mask an undeclared one; ours must be the one loaded
   - run: ldd {{prefix}}/lib/libcurl.so | grep facebook.com/zstd
+    if: linux
+  - run: LD_DEBUG=versions {{prefix}}/bin/curl --version 2>&1 | grep CURL_OPENSSL_4
     if: linux
   - run: if curl --version | grep zstd; then exit 1; fi
     if: darwin
