@@ -280,6 +280,8 @@ jobs:
       AWS: ${{ inputs.dry-run && 'echo' || 'aws' }}
       DIRNAME: ${{ needs.build.outputs.project }}/${{ needs.build.outputs.platform }}/${{ needs.build.outputs.arch }}
     steps:
+      - uses: actions/checkout@v7
+
       - uses: aws-actions/configure-aws-credentials@v6
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
@@ -288,26 +290,12 @@ jobs:
 
       - uses: pkgxdev/setup@v5
 
-      - name: generate versions.txt
-        run: |
-          if ! aws s3 cp \
-            s3://${{ secrets.AWS_S3_BUCKET }}/$DIRNAME/versions.txt \
-            ./remote-versions.txt; then
-            touch remote-versions.txt
-          fi
-          echo "$SCRIPT" > script.ts
-          pkgx deno run -A script.ts ./remote-versions.txt ${{ needs.build.outputs.version }} > versions.txt
+      - name: update versions.txt
+        run: .github/scripts/add-version.ts "$VERSION"
         env:
-          # FIXME: revert to v0.18.1 since v0.19 changed deps.ts
-          SCRIPT: |
-            import SemVer, { compare } from "https://deno.land/x/libpkgx@v0.18.1/src/utils/semver.ts"
-            const versions = new Set(Deno.readTextFileSync(Deno.args[0]).trim().split("\n").filter(x => x))
-            versions.add(Deno.args[1])
-            const out = [...versions].map(x => new SemVer(x)).sort(compare).join("\n")
-            await Deno.stdout.write(new TextEncoder().encode(out.trim()))
-
-      - name: s3 put
-        run: $AWS s3 cp versions.txt s3://${{ secrets.AWS_S3_BUCKET }}/$DIRNAME/versions.txt
+          BUCKET: ${{ secrets.AWS_S3_BUCKET }}
+          VERSION: ${{ needs.build.outputs.version }}
+          DRY_RUN: ${{ inputs.dry-run }}
 
       - name: invalidate cloudfront
         run: $AWS cloudfront create-invalidation
@@ -367,7 +355,7 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
 
   complain:
-    needs: bottle
+    needs: [bottle, publish]
     if: failure() && !inputs.dry-run && inputs.complain
     runs-on: ubuntu-latest
     permissions:
