@@ -63,6 +63,28 @@ build:
         - find . -type f -exec sh -c 'head -c4 "$1" | grep -q ELF' _ {} \; -exec patchelf --force-rpath --add-rpath "$R" {} +
       working-directory: ${{prefix}}/usr/bin
       if: linux
+    # a host without its own gcc or binutils gets ours. One that has them is left
+    # alone: linking with our newer libstdc++ would tie C++ output to it
+    - run:
+        - real=$(readlink clang)
+        - rm clang
+        - sed "s/@CLANG@/$real/" $PROP >clang
+        - chmod +x clang
+      working-directory: ${{prefix}}/usr/bin
+      if: linux
+      prop: |
+        #!/bin/bash
+        # PKGX_SWIFT_OWN_TOOLCHAIN=1 uses ours even where the host has them
+        bin="$(dirname "$(readlink -f "$0")")"
+        args=()
+        if test -n "$PKGX_SWIFT_OWN_TOOLCHAIN" || ! compgen -G '/usr/lib*/gcc*/*/*/crtbeginS.o' >/dev/null; then
+          args+=("--gcc-toolchain=$bin/../../../../gnu.org/gcc/v*")
+        fi
+        if test -n "$PKGX_SWIFT_OWN_TOOLCHAIN" || ! test -x /usr/bin/ld; then
+          args+=("-B$bin/../../../../gnu.org/binutils/v2/bin")
+        fi
+        test ${#args[@]} = 0 || args=(--start-no-unused-arguments "${args[@]}" --end-no-unused-arguments)
+        exec -a "$0" "$bin/@CLANG@" "${args[@]}" "$@"
   env:
     darwin:
       DOWNLOAD_URL: 'https://download.swift.org/swift-{{version.raw}}-release/xcode/swift-{{version.raw}}-RELEASE/swift-{{version.raw}}-RELEASE-osx.pkg'
@@ -179,3 +201,18 @@ test:
       - cat out
       - grep 'Hello, world!' out
       - swift test
+  # CI's hosts have their own gcc and binutils, so ask for ours
+  - run:
+      - export PKGX_SWIFT_OWN_TOOLCHAIN=1
+      - clang -v 2>clang.log
+      - cat clang.log
+      - grep 'Selected GCC installation.*gnu.org/gcc' clang.log
+      - clang -print-prog-name=ld >ld.log
+      - cat ld.log
+      - grep gnu.org/binutils ld.log
+      - swiftc $FIXTURE -o own
+      - test "$(./own)" = "Hello from Swift"
+    fixture:
+      extname: swift
+      content: print("Hello from Swift")
+    if: linux
