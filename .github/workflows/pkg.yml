@@ -55,3 +55,17 @@ jobs:
       complain: ${{ inputs.complain }}
       invalidate-cloudfront: ${{ inputs.invalidate-cloudfront }}
     secrets: inherit
+
+  # pkg-platform.yml reports its own failures, but never starts if plan fails
+  complain:
+    needs: plan
+    if: failure() && !inputs.dry-run && inputs.complain
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/complain
+        with:
+          pkg: ${{ inputs.pkg }}
+          platform: plan
