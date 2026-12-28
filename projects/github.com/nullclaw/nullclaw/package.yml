@@ -35,20 +35,9 @@ build:
       ASSET: nullclaw-linux-x86_64.bin
 
 test:
-  dependencies:
-    crates.io/semverator: "*"
   script:
-    # requires GLIBC_2.34
-    - run:
-        - LIBCV=$(getconf GNU_LIBC_VERSION | sed 's/^glibc //')
-        - |
-          if ! semverator gt $LIBCV 2.34; then
-            echo "Skipping test on glibc $LIBCV"
-            exit 0
-          fi
-      if: linux
     - nullclaw --version
-    - run: nullclaw help >/dev/null 2>&1 || true
+    - nullclaw help
     - run: nullclaw-init --help | grep -q 'nullclaw-init'
     - run:
         - export OPENROUTER_API_KEY="test-key"
