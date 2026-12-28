@@ -41,6 +41,9 @@ provides:
   - bin/hadolint
 
 test:
-  - hadolint --version | grep {{version}}
+  # on its own line, so a crash shows its exit status
+  - hadolint --version >out
+  - cat out
+  - grep {{version}} out
   - run: echo $(hadolint $FIXTURE || true) | grep DL3006
     fixture: FROM debian
