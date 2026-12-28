@@ -24,8 +24,11 @@ runs:
     #   shell: bash
 
     - name: export APPLE_IDENTITY
-      run: echo 'APPLE_IDENTITY=${{inputs.APPLE_IDENTITY || '-'}}' >> $GITHUB_ENV
+      # later steps need it, and it comes from our own secrets
+      run: echo "APPLE_IDENTITY=$IDENTITY" >> "$GITHUB_ENV" # arbitre ignore=github-env
       shell: bash
+      env:
+        IDENTITY: ${{ inputs.APPLE_IDENTITY || '-' }}
 
     # the next three steps bless our code for Apple. It might be the case they should be
     # encapulated separately.

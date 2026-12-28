@@ -28,9 +28,11 @@ jobs:
       pkgs: ${{ steps.divide.outputs.pkgs }}
     steps:
       - run: |
-          var="$(echo -n ${{ inputs.projects }} | jq -R -s -c 'split(" ")')"
-          echo "pkgs=$var" >> $GITHUB_OUTPUT
+          var="$(jq -n -c --arg p "$PROJECTS" '[$p | scan("\\S+")]')"
+          echo "pkgs=$var" >> "$GITHUB_OUTPUT"
         id: divide
+        env:
+          PROJECTS: ${{ inputs.projects }}
 
   pkg:
     needs: ingest
