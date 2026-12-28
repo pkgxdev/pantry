@@ -1,0 +1,34 @@
+distributable:
+  url: https://github.com/jdx/mr-boxington/archive/refs/tags/{{version.tag}}.tar.gz
+  strip-components: 1
+
+provides:
+  - bin/mbx
+
+# releases, not tags: the workspace also tags each crate
+versions:
+  github: jdx/mr-boxington
+
+build:
+  dependencies:
+    rust-lang.org: '>=1.95'
+    rust-lang.org/cargo: '*'
+  script: cargo install --locked --path crates/mbx --root {{prefix}}
+
+test:
+  dependencies:
+    rust-lang.org: '*'
+    rust-lang.org/cargo: '*'
+  env:
+    MBX_CACHE_DIR: $PWD/cache
+  script:
+    - mbx --version | grep {{version}}
+    - cargo new --lib lib
+    - run:
+        - mbx build
+        - mbx clean
+        # the second build comes out of the cache
+        - mbx build >out 2>&1
+        - cat out
+        - grep '1 hits' out
+      working-directory: lib

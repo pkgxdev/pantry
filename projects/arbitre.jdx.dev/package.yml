@@ -1,0 +1,49 @@
+distributable:
+  url: https://github.com/jdx/arbitre/archive/refs/tags/{{version.tag}}.tar.gz
+  strip-components: 1
+
+provides:
+  - bin/arbitre
+
+# releases, not tags: the workspace also tags each crate
+versions:
+  github: jdx/arbitre
+
+build:
+  dependencies:
+    rust-lang.org: '>=1.91'
+    rust-lang.org/cargo: '*'
+  script: cargo install --locked --path crates/arbitre --root {{prefix}}
+
+test:
+  - arbitre --version | grep {{version}}
+  # a job that needs one that does not exist
+  - run:
+      - arbitre $FIXTURE >out || test $? = 1
+      - cat out
+      - grep undefined-job-needs out
+    fixture:
+      extname: yml
+      content: |
+        on: push
+        jobs:
+          a:
+            needs: [ghost]
+            runs-on: ubuntu-latest
+            steps:
+              - run: echo hi
+  - run: arbitre $FIXTURE
+    fixture:
+      extname: yml
+      content: |
+        on: push
+        permissions: {}
+        concurrency:
+          group: a
+          cancel-in-progress: true
+        jobs:
+          a:
+            runs-on: ubuntu-latest
+            timeout-minutes: 5
+            steps:
+              - run: echo hi
