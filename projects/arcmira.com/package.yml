@@ -14,17 +14,40 @@ provides:
 
 dependencies:
   nodejs.org: '>=18'
+  linux:
+    curl.se: ^8 # the native binary links libcurl
 
 build:
   dependencies:
     npmjs.com: ^10
   script:
     - npm install --global --prefix={{prefix}} --install-links --ignore-scripts --offline --no-audit --no-fund .
-    # the linux binaries need libcurl and glibc 2.34, without them the launcher runs node
-    - run: rm -r linux-x64 linux-arm64
-      working-directory: ${{prefix}}/lib/node_modules/arcmira/bin/native
+    # the shipped linux binaries need a newer glibc and a libcurl with versioned
+    # symbols, so build the native CLI from source. npm does not include it
+    - run:
+        - curl -fsSL https://github.com/arcmira/arcmira/archive/refs/tags/v{{version}}.tar.gz | tar xz --strip-components=1
+        - bash native-cli/build.sh
+        - rm -r {{prefix}}/lib/node_modules/arcmira/bin/native/linux-*
+        - install -Dm755 native-cli/target/arcmira-native {{prefix}}/lib/node_modules/arcmira/bin/native/$NATIVE/arcmira-native
       if: linux
+    # the native binary reads CURL_CA_BUNDLE, pkgx sets SSL_CERT_FILE
+    - run: |
+        sed -i 's/^set -eu$/&\n[ -n "${CURL_CA_BUNDLE:-}" ] || [ -z "${SSL_CERT_FILE:-}" ] || export CURL_CA_BUNDLE="$SSL_CERT_FILE"/' arcmira
+        grep -q 'export CURL_CA_BUNDLE' arcmira
+      working-directory: ${{prefix}}/lib/node_modules/arcmira/bin
+      if: linux
+  env:
+    x86-64:
+      NATIVE: linux-x64
+    aarch64:
+      NATIVE: linux-arm64
 
 test:
   - arcmira --version | grep -F '{{version}}'
   - arcmira search --help | grep -i 'search'
+  # the launcher would silently use node if the native binary were missing
+  - run:
+      - '{{prefix}}/lib/node_modules/arcmira/bin/native/linux-*/arcmira-native --version 2>&1 | tee out'
+      - grep -F {{version}} out
+      - if grep 'version information' out; then exit 1; fi
+    if: linux
