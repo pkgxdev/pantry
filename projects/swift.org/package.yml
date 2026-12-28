@@ -35,7 +35,7 @@ build:
   dependencies:
     curl.se: '*'
     linux:
-      nixos.org/patchelf: '*'
+      nixos.org/patchelf: 0.17.2 # 0.18.0 breaks libraries
   script:
     - mkdir -p {{prefix}}/bin
     - run:
@@ -44,15 +44,24 @@ build:
         - rm -rf {{prefix}}/_CodeSignature
         - rm -rf {{prefix}}/Info.plist
       if: darwin
-    - run: ln -sh ../usr/bin/* {{prefix}}/bin
-      working-directory: ${{prefix}}/bin
-      if: darwin
-    - run: curl -SfL "$DOWNLOAD_URL" | tar xzf - -C {{ prefix }} --strip-components=2
+    # keep upstream's usr/ layout: SwiftPM looks for its libraries under usr/lib
+    - run: curl -SfL "$DOWNLOAD_URL" | tar xzf - -C {{ prefix }} --strip-components=1
       if: linux
+    - run: ln -s ../usr/bin/* .
+      working-directory: ${{prefix}}/bin
     # our ncurses ships the wide libtinfo only, under its own name. Don't symlink
     # it into lib/: that lands on LD_LIBRARY_PATH and hijacks the system's bash.
     - run: find bin libexec -type f -exec grep -q libtinfo.so.6 {} \; -exec patchelf --replace-needed libtinfo.so.6 libtinfow.so.6 {} \;
-      working-directory: ${{prefix}}
+      working-directory: ${{prefix}}/usr
+      if: linux
+    # SwiftPM links without LD_LIBRARY_PATH, so swiftc and friends need rpaths to
+    # our libraries. brewkit doesn't rewrite usr/
+    - run:
+        - p='$ORIGIN/../../../..'
+        - R="$p/invisible-island.net/ncurses/v6/lib"
+        - for d in curl.se/v8 gnome.org/libxml2/v2.13 thrysoee.dk/editline/v3 python.org/v3.9 sqlite.org/v3 zlib.net/v1 github.com/util-linux/util-linux/v2; do R="$R:$p/$d/lib"; done
+        - find . -type f -exec sh -c 'head -c4 "$1" | grep -q ELF' _ {} \; -exec patchelf --force-rpath --add-rpath "$R" {} +
+      working-directory: ${{prefix}}/usr/bin
       if: linux
   env:
     darwin:
@@ -160,3 +169,13 @@ test:
     fixture:
       extname: swift
       content: print("Hello from Swift")
+  # SwiftPM compiles the manifest, links with a trimmed environment, and finds
+  # its libraries relative to the toolchain
+  - run:
+      - mkdir pkg && cd pkg
+      - swift package init --type executable
+      - swift build
+      - swift run >out
+      - cat out
+      - grep 'Hello, world!' out
+      - swift test
