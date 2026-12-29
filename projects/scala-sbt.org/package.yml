@@ -10,6 +10,8 @@ versions:
 
 dependencies:
   openjdk.org: "*"
+  linux:
+    curl.se: "*"
 
 build:
   - mkdir -p {{prefix}}/bin {{prefix}}/etc
@@ -17,15 +19,21 @@ build:
       - sed -i 's,/etc/sbt/,\$(pwd)/../etc/,g' sbt
       - install sbt sbt-launch.jar {{prefix}}/bin/
     working-directory: bin
+  # upstream's arm64 native client needs glibc 2.34; use the java one below that,
+  # as the launcher already does on musl
+  - run:
+      - sed -i -f $PROP sbt
+      - grep -q GNU_LIBC_VERSION sbt
+      - bash -n sbt
+    working-directory: ${{prefix}}/bin
+    prop: |
+      /^runClient() {/a if [[ "$OSTYPE" == "linux-gnu"* && "$(uname -m)" == "aarch64" && -z "$sbtn_command" ]] && (( $(getconf GNU_LIBC_VERSION | cut -d. -f2) < 34 )); then use_jvm_client=1; fi
+    if: ">=2"
 
 provides:
   - bin/sbt
 
 test:
-  - run:
-      # v2 requires newer glibc
-      - if test {{hw.platform}} = linux; then exit 0; fi
-
-      - touch build.sbt
+  - run: touch build.sbt
     if: ">=2"
   - sbt --sbt-create about | grep {{version}}
