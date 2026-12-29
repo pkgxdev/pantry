@@ -22,25 +22,27 @@
 # cli/Sources/TuistLoader/Utils/ResourceLocator.swift and
 # TemplatesDirectoryLocator.swift in the source tree.
 #
-# Linux: pantry's swift.org is darwin-only (see its commented-out
-# linux platforms — Ubuntu 22.04 toolchain not yet available in CI).
-# Revisit when that lands. Upstream's own Linux release uses the
-# musl static SDK, which is orthogonal to pkgx's approach anyway.
+# Linux: our swift.org toolchain needs glibc 2.34, newer than the linux
+# builders, so ship upstream's static binary there (4.210+ at least).
 
 distributable:
   url: https://github.com/tuist/tuist/archive/refs/tags/{{version.tag}}.tar.gz
   strip-components: 1
 
 versions:
-  github: tuist/tuist
+  github: tuist/tuist/tags
 
 platforms:
   - darwin
+  - linux
 
 build:
   dependencies:
-    # Package.swift declares swift-tools-version: 6.1.
-    swift.org: ">=6.1"
+    darwin:
+      # Package.swift declares swift-tools-version: 6.1.
+      swift.org: ">=6.1"
+    linux:
+      curl.se: "*"
   script:
     # Bake the recipe version into Constants.swift (upstream's release
     # workflow did this sed before 4.210; the tarball string is stale).
@@ -73,8 +75,10 @@ build:
     # tuist itself was skipped, causing `install: cannot stat
     # .swift-build/release/tuist`. Two separate invocations is the
     # idiomatic SwiftPM pattern.
-    - swift build --product ProjectDescription $BUILD_OPTS
-    - swift build --product tuist $BUILD_OPTS
+    - run:
+        - swift build --product ProjectDescription $BUILD_OPTS
+        - swift build --product tuist $BUILD_OPTS
+      if: darwin
 
     # Install in the Homebrew-shaped layout that tuist's ResourceLocator
     # and TemplatesDirectoryLocator both look for:
@@ -99,14 +103,27 @@ build:
         - find .. -name 'ProjectDescription.swiftmodule' -type d -exec cp -R {} "{{prefix}}/lib/Modules/" \;
         - fi
       working-directory: .swift-build/release
-    - mkdir -p "{{prefix}}/share"
-    - cp -R cli/Templates "{{prefix}}/share/Templates"
+      if: darwin
+    - run:
+        - mkdir -p "{{prefix}}/share"
+        - cp -R cli/Templates "{{prefix}}/share/Templates"
+      if: darwin
+    - run:
+        - curl -fL https://github.com/tuist/tuist/releases/download/{{version.tag}}/tuist-linux-$ARCH.tar.gz | tar zxf -
+        - install -D -m755 tuist "{{prefix}}/bin/tuist"
+      working-directory: $SRCROOT/linux
+      if: linux
   env:
     BUILD_OPTS:
       - --configuration release
       - --replace-scm-with-registry
       - --force-resolved-versions
       - --build-path "$PWD/.swift-build"
+    linux/x86-64:
+      ARCH: x86_64
+    linux/aarch64:
+      ARCH: aarch64
+  skip: fix-patchelf
 
 provides:
   - bin/tuist
