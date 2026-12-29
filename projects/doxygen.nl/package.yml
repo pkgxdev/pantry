@@ -13,7 +13,7 @@ build:
     github.com/westes/flex: 2
     python.org: '>=3<3.12'
     linux:
-      llvm.org: 20 # 21 has linking issues
+      llvm.org: 18 # 19+ builds as c++20, too new for our libstdc++
   working-directory: build
   script:
     - cmake $ARGS -G "Unix Makefiles" ..
@@ -23,6 +23,9 @@ build:
     ARGS:
       - -DCMAKE_INSTALL_PREFIX="{{prefix}}"
       - -DCMAKE_BUILD_TYPE=Release
+    linux:
+      ARGS:
+        - "-DCMAKE_CXX_STANDARD_LIBRARIES=-lstdc++fs"
 
 provides:
   - bin/doxygen
