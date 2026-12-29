@@ -29,10 +29,22 @@ warnings:
 build:
   dependencies:
     curl.se: "*"
+    linux:
+      cmake.org: "*"
   working-directory: ${{prefix}}/bin
   script:
     - curl -L "https://github.com/PowerShell/PowerShell/releases/download/{{version.tag}}/powershell-{{version}}-${PLATFORM}.tar.gz" | tar zxf -
     - chmod +x pwsh
+    # upstream's libpsl-native.so needs glibc 2.33 for stat/lstat, which stops
+    # pwsh from starting on older distros. Rebuild that one library here.
+    - run:
+        - curl -L https://github.com/PowerShell/PowerShell-Native/archive/refs/tags/v700.0.1.tar.gz | tar zxf - --strip-components=1
+        - sed -i '/add_subdirectory(test)/d' src/libpsl-native/CMakeLists.txt
+        - cmake -S src/libpsl-native -B build
+        - cmake --build build
+        - install -m755 src/powershell-unix/libpsl-native.so {{prefix}}/bin/
+      working-directory: $SRCROOT/psl-native
+      if: linux
   env:
     darwin/aarch64: { PLATFORM: osx-arm64 }
     darwin/x86-64: { PLATFORM: osx-x64 }
@@ -43,17 +55,12 @@ provides:
   - bin/pwsh
 
 test:
-  dependencies:
-    linux:
-      crates.io/semverator: "*"
-  script:
-    # requires GLIBC_2.33
-    - run:
-        - LIBCV=$(getconf GNU_LIBC_VERSION | sed 's/^glibc //')
-        - |
-          if  semverator lt $LIBCV 2.33; then
-            echo "Skipping test on glibc $LIBCV"
-            exit 0
-          fi
-      if: linux
-    - test "$(pwsh --version)" = "PowerShell {{version}}"
+  - test "$(pwsh --version)" = "PowerShell {{version}}"
+  # loads libpsl-native (startup, then stat) and OpenSSL (the hash)
+  - run: |
+      pwsh -NoProfile -c "(Get-Item '$FIXTURE').UnixMode" | tee out
+      grep '^-rw' out
+      pwsh -NoProfile -c "(Get-FileHash -Algorithm SHA256 '$FIXTURE').Hash" | tee out
+      grep -i 5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03 out
+    fixture:
+      content: hello
