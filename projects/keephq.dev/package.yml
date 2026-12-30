@@ -1,17 +1,20 @@
 distributable:
-  url: https://github.com/keephq/keep/archive/refs/heads/main.tar.gz
+  url: https://github.com/keephq/keep/archive/refs/tags/{{version.tag}}.tar.gz
   strip-components: 1
 
 versions:
-  #TODO when they add releases: github: keephq/keep
-  - 0.0.0
+  github: keephq/keep
 
 dependencies:
-  python.org: '>=3<3.12'
+  python.org: '>=3.11<3.14'
 
-build: python-venv.sh {{prefix}}/bin/keep
+build:
+  # upstream ignores a posthog.py that it also tracks. we build inside a git
+  # checkout, so poetry honours that and leaves the module out
+  - rm .gitignore
+  - python-venv.sh {{prefix}}/bin/keep
 
-test: keep version
+test: keep version | grep -F {{version}}
 
 provides:
   - bin/keep
