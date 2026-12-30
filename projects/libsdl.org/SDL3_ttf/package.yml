@@ -1,0 +1,67 @@
+distributable:
+  url: https://github.com/libsdl-org/SDL_ttf/releases/download/release-{{version}}/SDL3_ttf-{{version}}.tar.gz
+  strip-components: 1
+
+display-name: SDL3_ttf
+
+versions:
+  github: libsdl-org/SDL_ttf/releases
+  # 1.x and 2.x are libsdl.org/SDL_ttf
+  ignore: /^[12]\./
+
+dependencies:
+  libsdl.org: ^3.2.6
+  freetype.org: ^2
+  harfbuzz.org: ">=2.3.1<999"
+
+build:
+  dependencies:
+    cmake.org: "*"
+    freedesktop.org/pkg-config: "*"
+  script:
+    - cmake -S . -B build $ARGS
+    - cmake --build build --parallel {{ hw.concurrency }}
+    - cmake --install build
+  env:
+    ARGS:
+      - -DCMAKE_INSTALL_PREFIX="{{prefix}}"
+      - -DCMAKE_INSTALL_LIBDIR=lib
+      - -DCMAKE_BUILD_TYPE=Release
+      # fail on a missing library instead of dropping what it does
+      - -DSDLTTF_STRICT=ON
+      - -DSDLTTF_VENDORED=OFF
+      # colour emoji need plutosvg, which the pantry doesn't have
+      - -DSDLTTF_PLUTOSVG=OFF
+      - -DSDLTTF_SAMPLES=OFF
+
+test:
+  dependencies:
+    freedesktop.org/pkg-config: "*"
+    curl.se: "*"
+  script:
+    - test "$(pkg-config --modversion sdl3-ttf)" = {{version}}
+    # no font ships with the library, or with the smallest test images
+    - curl -fLo font.ttf https://raw.githubusercontent.com/google/fonts/main/ofl/abel/Abel-Regular.ttf
+    - run: cc $FIXTURE -o test $(pkg-config --cflags --libs sdl3-ttf sdl3)
+      fixture:
+        extname: c
+        content: |
+          #include <stdio.h>
+          #include <SDL3/SDL.h>
+          #include <SDL3_ttf/SDL_ttf.h>
+
+          // render text to a surface, which needs no display
+          int main() {
+            if (!TTF_Init()) { printf("init: %s\n", SDL_GetError()); return 1; }
+            TTF_Font *font = TTF_OpenFont("font.ttf", 24);
+            if (!font) { printf("open: %s\n", SDL_GetError()); return 1; }
+            SDL_Color black = { 0, 0, 0, 255 };
+            SDL_Surface *s = TTF_RenderText_Blended(font, "pkgx", 0, black);
+            if (!s) { printf("render: %s\n", SDL_GetError()); return 1; }
+            int ok = s->w > 0 && s->h > 0;
+            SDL_DestroySurface(s);
+            TTF_CloseFont(font);
+            TTF_Quit();
+            return ok ? 0 : 1;
+          }
+    - ./test
