@@ -1,5 +1,5 @@
 distributable:
-  url: https://downloads.xiph.org/releases/vorbis/libvorbis-1.3.7.tar.xz
+  url: https://downloads.xiph.org/releases/vorbis/libvorbis-{{version}}.tar.xz
   strip-components: 1
 
 versions:
@@ -9,11 +9,16 @@ dependencies:
   xiph.org/ogg: ^1
 
 build:
-  script: |
-    ./configure --prefix="{{prefix}}"
-    make --jobs {{ hw.concurrency }} install
+  script:
+    # current Apple ld rejects this flag
+    - run: sed -i 's/ -force_cpusubtype_ALL//g' configure
+      if: darwin
+    - ./configure --prefix="{{prefix}}"
+    - make --jobs {{ hw.concurrency }} install
 
 test:
+  dependencies:
+    freedesktop.org/pkg-config: '*'
   fixture: |
     #include <stdio.h>
     #include <assert.h>
@@ -27,6 +32,7 @@ test:
       return 0;
     }
   script: |
+    test "$(pkg-config --modversion vorbis)" = {{version}}
     mv $FIXTURE b.c
     cc b.c -lvorbisfile
   # ./a.out
