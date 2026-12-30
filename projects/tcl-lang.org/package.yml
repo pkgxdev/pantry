@@ -139,7 +139,7 @@ build:
         - file "$f" | grep -q Mach-O || continue
         - up="$(dirname "$f" | sed 's:[^/][^/]*:..:g')"
         - id=$(otool -D "$f" | sed -n 2p)
-        - case "$id" in {{prefix}}/*) install_name_tool -id "@rpath/${id##*/}" "$f";; esac
+        - case "$id" in {{prefix}}/*) install_name_tool -id "@rpath/tcl-lang.org/v{{version}}/${id#{{prefix}}/}" "$f";; esac
         - for dep in $(otool -L "$f" | awk 'NR>1{print $1}' | grep -F "{{prefix}}/"); do
         - install_name_tool -change "$dep" "@loader_path/$up/${dep#{{prefix}}/}" "$f"
         - done
@@ -205,6 +205,9 @@ test:
         puts [info patchlevel]
         exit
   - grep {{version}} out.log
+  # what links our libraries finds them from the pkgx root
+  - run: otool -D {{prefix}}/lib/libtcl{{version.marketing}}.dylib | grep -F @rpath/tcl-lang.org/v{{version}}/lib/
+    if: darwin
   - run: wish $FIXTURE
     fixture:
       extname: tcl
