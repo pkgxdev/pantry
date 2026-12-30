@@ -45,7 +45,13 @@ dependencies:
   gnu.org/readline: 8
   invisible-island.net/ncurses: 6
   facebook.com/zstd: ">=1.5" # undefined symbol: ZSTD_defaultCLevel
-  tcl-lang.org: =8.6.16 # 9.0.2 introduced a build issue on darwin
+  # not 9: 9.0.2 introduced a build issue on darwin
+  darwin:
+    # 8.6.19's darwin bottles have install names nothing can resolve
+    tcl-lang.org: =8.6.16
+  linux:
+    # older builds carry a RUNPATH, so their libtk can't find libX11 outside pkgx
+    tcl-lang.org: ^8.6.19
   # linux:
   #   oracle.com/berkeley-db: 18
 
@@ -167,9 +173,32 @@ build:
         - R=$R:{{deps.bytereef.org/mpdecimal.prefix}}/lib
         - R=$R:{{deps.facebook.com/zstd.prefix}}/lib
         - R=$R:{{deps.tcl-lang.org.prefix}}/lib
+        - R=$R:{{deps.x.org/x11.prefix}}/lib
+        - R=$R:{{deps.x.org/xcb.prefix}}/lib
+        - R=$R:{{deps.x.org/xau.prefix}}/lib
+        - R=$R:{{deps.x.org/xdmcp.prefix}}/lib
         - find . -name '*.so' -exec patchelf --force-rpath --add-rpath "$R" {} +
       working-directory: ${{prefix}}/lib/python{{version.marketing}}/lib-dynload
       if: linux
+
+    # tcl looks for its scripts where it was built and beside the running
+    # program, which in a venv is nowhere near them: point it at ours
+    - run: cat $PROP >>__init__.py
+      prop: |
+
+
+        def _pkgx_find_tcl():
+            import os
+            lib = os.path.join(sys.base_prefix, "..", "..", "tcl-lang.org",
+                               "v{{deps.tcl-lang.org.version.major}}", "lib",
+                               "tcl{{deps.tcl-lang.org.version.marketing}}")
+            if os.path.isdir(lib):
+                os.environ.setdefault("TCL_LIBRARY", os.path.normpath(lib))
+
+        _pkgx_find_tcl()
+        del _pkgx_find_tcl
+      working-directory: ${{prefix}}/lib/python{{version.marketing}}/tkinter
+      if: ">=3"
 
     # we provide the binaries in a separate package
     # but we don’t use --without-ensurepip because stuff expects python to
@@ -290,11 +319,13 @@ test:
     # which has to work from a shell that never set LD_LIBRARY_PATH
     - run: |
         if test "{{hw.platform}}" = "linux"; then
-          env -i myvenv/bin/python -c "import ssl, sqlite3, ctypes, zlib, bz2, lzma, readline, curses, decimal, pyexpat"
+          env -i myvenv/bin/python -c "import ssl, sqlite3, ctypes, zlib, bz2, lzma, readline, curses, decimal, pyexpat, tkinter; tkinter.Tcl()"
         fi
       if: ^3.8
 
     # Check if some other modules import. Then the linked libs are working.
+    - run: python -c "import tkinter; tkinter.Tcl()"
+      if: ">=3"
     - python -c "import zlib"
     - python -c "import pyexpat"
     # - python -c "import _decimal" # FIXME
