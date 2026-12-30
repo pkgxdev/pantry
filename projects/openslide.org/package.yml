@@ -1,5 +1,5 @@
 distributable:
-  url: https://github.com/openslide/openslide/releases/download/v3.4.1/openslide-3.4.1.tar.xz
+  url: https://github.com/openslide/openslide/releases/download/v{{version}}/openslide-{{version}}.tar.xz
   strip-components: 1
 
 versions:
@@ -15,20 +15,35 @@ dependencies:
   gnome.org/libxml2: '*'
   openjpeg.org: '*'
   sqlite.org: '*'
+  zlib.net: ^1
+  facebook.com/zstd: ^1
 
 build:
   dependencies:
     freedesktop.org/pkg-config: '*'
+    mesonbuild.com: ^1
+    ninja-build.org: ^1
   script:
-    # versions didn't get bumped in 4.0.0
-    - run: |
-        sed -i.bak -e 's/3\.4\.1/{{version}}/g' configure
-        rm configure.bak
-    - ./configure $ARGS
-    - make --jobs {{ hw.concurrency }} install
+    - run:
+        - ./configure $ARGS
+        - make --jobs {{ hw.concurrency }} install
+      if: <4
+    # 4.x moved to meson. libdicom comes from upstream's hash-pinned wrap, linked
+    # statically since we don't package it
+    - run:
+        - meson setup build $MESON_ARGS
+        - ninja -C build install
+      if: '>=4'
   env:
     ARGS:
       - --prefix="{{prefix}}"
+    MESON_ARGS:
+      - --prefix={{prefix}}
+      - --libdir={{prefix}}/lib
+      - --buildtype=release
+      - -Dlibdicom:default_library=static
+      - -Dtest=disabled
+      - -Ddoc=disabled
 
 provides:
   - bin/openslide-quickhash1sum
@@ -39,5 +54,5 @@ test:
   dependencies:
     freedesktop.org/pkg-config: '*'
   script:
-    - pkg-config --modversion openslide
-    - pkg-config --modversion openslide | grep {{version}}
+    - test "$(pkg-config --modversion openslide)" = {{version}}
+    - openslide-show-properties --version
