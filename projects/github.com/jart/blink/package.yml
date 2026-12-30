@@ -15,7 +15,8 @@ build:
   script: |
     ./configure
     mkdir -p "{{prefix}}/bin"
-    make -j {{hw.concurrency}}
+    # on darwin, brewkit sends a bare make to apple's 3.81, which blink rejects
+    {{deps.gnu.org/make.prefix}}/bin/make -j {{hw.concurrency}}
     cp o/blink/blink{,enlights} "{{prefix}}/bin"
   test: |
     make check
