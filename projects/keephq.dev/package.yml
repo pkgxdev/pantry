@@ -9,10 +9,15 @@ dependencies:
   python.org: '>=3.11<3.14'
 
 build:
-  # upstream ignores a posthog.py that it also tracks. we build inside a git
-  # checkout, so poetry honours that and leaves the module out
-  - rm .gitignore
-  - python-venv.sh {{prefix}}/bin/keep
+  dependencies:
+    # bcrypt has no wheel for intel macs
+    rust-lang.org: '*'
+    rust-lang.org/cargo: '*'
+  script:
+    # upstream ignores a posthog.py that it also tracks. we build inside a git
+    # checkout, so poetry honours that and leaves the module out
+    - rm .gitignore
+    - python-venv.sh {{prefix}}/bin/keep
 
 test: keep version | grep -F {{version}}
 
