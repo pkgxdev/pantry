@@ -1,9 +1,11 @@
 distributable:
-  url: https://github.com/libsdl-org/SDL_image/releases/download/release-2.6.3/SDL2_image-2.6.3.tar.gz
+  url: https://github.com/libsdl-org/SDL_image/releases/download/release-{{version}}/SDL2_image-{{version}}.tar.gz
   strip-components: 1
 
 versions:
   github: libsdl-org/SDL_image/releases
+  # 3.x is SDL3_image, which needs SDL3 and its own recipe
+  ignore: /^3\./
 
 dependencies:
   libjpeg-turbo.org: ^2
@@ -33,7 +35,9 @@ build:
 test:
   dependencies:
     gnu.org/gcc/libstdcxx: '*'
+    freedesktop.org/pkg-config: '*'
   script:
+    - test "$(pkg-config --modversion SDL2_image)" = {{version}}
     - run: cc $FIXTURE -lSDL2_image
       fixture:
         extname: c
