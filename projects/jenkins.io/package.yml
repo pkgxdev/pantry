@@ -1,5 +1,5 @@
 distributable:
-  url: https://get.jenkins.io/war-stable/2.426.2/jenkins.war
+  url: https://get.jenkins.io/war-stable/{{version}}/jenkins.war
 
 versions:
   url: https://www.jenkins.io/download/
@@ -10,7 +10,7 @@ warnings:
   - vendored
 
 dependencies:
-  openjdk.org: "<20"
+  openjdk.org: ^21 # 2.555 needs 21
 
 runtime:
   env:
@@ -48,11 +48,13 @@ test:
   script:
     - FREE_PORT=$(npx --yes get-port-cli)
     - mkdir -p tmp var/jenkins
-    - jenkins-lts --version
+    - jenkins-lts --version | grep {{version}}
+    - jenkins-lts-cli -version | grep {{version}}
 
-    # FIXME: version not updated starting in 2.426.3
-    - run: jenkins-lts --version | grep {{version}}
-      if: <2.426.3
+    # java needs system fonts before jenkins will start, and bare containers
+    # have none
+    - run: test -d /usr/share/fonts || exit 0
+      if: linux
 
     - jenkins-lts --httpPort=$FREE_PORT > var/jenkins/jenkins.log 2>&1 &
     - PID=$!
