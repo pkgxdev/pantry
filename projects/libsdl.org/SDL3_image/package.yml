@@ -1,0 +1,75 @@
+distributable:
+  url: https://github.com/libsdl-org/SDL_image/releases/download/release-{{version}}/SDL3_image-{{version}}.tar.gz
+  strip-components: 1
+
+display-name: SDL3_image
+
+versions:
+  github: libsdl-org/SDL_image/releases
+  # 1.x and 2.x are libsdl.org/SDL_image
+  ignore: /^[12]\./
+
+dependencies:
+  libsdl.org: ^3.4
+  github.com/AOMediaCodec/libavif: ^1
+  google.com/webp: ^1.3
+  libjpeg-turbo.org: '*'
+  libpng.org: ^1.6
+  simplesystems.org/libtiff: ^4.5
+
+build:
+  dependencies:
+    cmake.org: '*'
+    freedesktop.org/pkg-config: '*'
+  script:
+    - cmake -S . -B build $ARGS
+    - cmake --build build --parallel {{ hw.concurrency }}
+    - cmake --install build
+  env:
+    ARGS:
+      - -DCMAKE_INSTALL_PREFIX="{{prefix}}"
+      - -DCMAKE_INSTALL_LIBDIR=lib
+      - -DCMAKE_BUILD_TYPE=Release
+      # fail on a missing format library instead of dropping the format
+      - -DSDLIMAGE_STRICT=ON
+      # link the format libraries rather than looking for them at runtime
+      - -DSDLIMAGE_DEPS_SHARED=OFF
+      - -DSDLIMAGE_VENDORED=OFF
+      # the same libraries on darwin as on linux
+      - -DSDLIMAGE_BACKEND_IMAGEIO=OFF
+      - -DSDLIMAGE_BACKEND_STB=OFF
+      - -DSDLIMAGE_SAMPLES=OFF
+      - -DSDLIMAGE_TESTS=OFF
+
+test:
+  dependencies:
+    freedesktop.org/pkg-config: '*'
+  script:
+    - test "$(pkg-config --modversion sdl3-image)" = {{version}}
+    - run: cc $FIXTURE -o test $(pkg-config --cflags --libs sdl3-image sdl3)
+      fixture:
+        extname: c
+        content: |
+          #include <stdio.h>
+          #include <SDL3/SDL.h>
+          #include <SDL3_image/SDL_image.h>
+
+          // write an image through each format library and read it back
+          static int roundtrip(SDL_Surface *s, const char *path) {
+            if (!IMG_Save(s, path)) { printf("save %s: %s\n", path, SDL_GetError()); return 0; }
+            SDL_Surface *r = IMG_Load(path);
+            if (!r) { printf("load %s: %s\n", path, SDL_GetError()); return 0; }
+            int ok = r->w == s->w && r->h == s->h;
+            SDL_DestroySurface(r);
+            return ok;
+          }
+
+          int main() {
+            SDL_Surface *s = SDL_CreateSurface(16, 8, SDL_PIXELFORMAT_RGBA32);
+            SDL_FillSurfaceRect(s, NULL, 0xff336699);
+            int ok = roundtrip(s, "a.png") && roundtrip(s, "a.jpg")
+                  && roundtrip(s, "a.webp") && roundtrip(s, "a.avif");
+            SDL_DestroySurface(s);
+            return ok ? 0 : 1;
+          }
+    - ./test
