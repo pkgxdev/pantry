@@ -11,6 +11,10 @@ versions:
     - /^tuxpaint-/
     - /\.tar\.gz$/
 
+# on darwin the Makefile builds an app bundle, which this recipe doesn't handle
+platforms:
+  - linux
+
 dependencies:
   cairographics.org: '*'
   ferzkopp.net/SDL2_gfx: '*'
@@ -34,15 +38,26 @@ build:
     freedesktop.org/appstream: '*'
     gnu.org/bash: '*'
     gnu.org/gperf: '*'
-    imagemagick.org: '*'
   script:
     - run: patch -p1 < props/relocatable.patch
       if: linux
+    # gdk-pixbuf needs ijg.org 9.6 and each imagemagick.org wants another, so
+    # borrow it, in an environment of its own, to draw the thumbnails
+    - run: cp $PROP composite && chmod +x composite && ln -sf composite convert
+      prop: |
+        #!/bin/sh
+        # drop ourselves from PATH, or we are what pkgx finds
+        export PATH="${PATH#*thumbnailers:}"
+        exec pkgx "+imagemagick.org^7" -- magick "$(basename "$0")" "$@"
+      working-directory: thumbnailers
+    - export PATH="$PWD/thumbnailers:$PATH"
     - make --jobs {{ hw.concurrency }} $ARGS ARCH_CFLAGS="-I{{deps.ferzkopp.net/SDL2_gfx.prefix}}/include/SDL2 -I{{deps.libsdl.org/SDL_image.prefix}}/include/SDL2 -I{{deps.libsdl.org/SDL_mixer.prefix}}/include/SDL2 -I{{deps.libsdl.org/SDL_ttf.prefix}}/include/SDL2"
     - make $ARGS install
   env:
     ARGS:
       - PREFIX={{prefix}}
+      # our SDL2_gfx has no pkg-config file, so the Makefile leaves it out
+      - linux_ARCH_LDFLAGS=-lSDL2_gfx
       - COMPLETIONDIR={{prefix}}/etc
       - GPERF={{deps.gnu.org/gperf.prefix}}/bin/gperf
       - PACKAGE_ONLY=yes
