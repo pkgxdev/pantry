@@ -1,0 +1,44 @@
+# upstream's linux port lives on a separate 0.x line (`V*-linux` tags)
+distributable:
+  url: https://github.com/tw93/Mole/archive/refs/tags/{{version.tag}}.tar.gz
+  strip-components: 1
+
+display-name: Mole
+
+platforms:
+  - darwin
+
+versions:
+  github: tw93/Mole
+  strip: /^V/
+  ignore:
+    - /-(linux|windows)$/
+
+provides:
+  - bin/mole
+  - bin/mo
+
+build:
+  dependencies:
+    go.dev: "*"
+  script:
+    # the tarball ships prebuilt binaries
+    - rm -f bin/*-go
+    - go build -ldflags="$GO_LDFLAGS" -o bin/analyze-go ./cmd/analyze
+    - go build -ldflags="$GO_LDFLAGS" -o bin/status-go ./cmd/status
+    - mkdir -p {{prefix}}/bin {{prefix}}/libexec
+    - cp -R mole bin lib {{prefix}}/libexec/
+    - run:
+        - ln -s ../libexec/mole mole
+        - ln -s mole mo
+      working-directory: ${{prefix}}/bin
+  env:
+    GO_LDFLAGS:
+      - -s
+      - -w
+      - -X=main.Version={{version}}
+
+test:
+  - mole --version | grep "{{version}}"
+  - mo --version | grep "{{version}}"
+  - mole completion zsh | grep mole
