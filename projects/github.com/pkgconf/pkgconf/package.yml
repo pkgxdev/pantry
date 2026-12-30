@@ -1,0 +1,42 @@
+distributable:
+  url: https://distfiles.ariadne.space/pkgconf/pkgconf-{{version}}.tar.xz
+  strip-components: 1
+
+versions:
+  github: pkgconf/pkgconf/tags
+  strip: /^pkgconf-/
+
+# no `pkg-config` here: freedesktop.org/pkg-config provides that
+provides:
+  - bin/pkgconf
+  - bin/bomtool
+
+build:
+  script:
+    - ./configure $ARGS
+    - make --jobs {{hw.concurrency}} install
+  env:
+    ARGS:
+      - --prefix={{prefix}}
+      - --disable-silent-rules
+      # otherwise the search paths are baked to our {{prefix}}
+      - --with-pkg-config-dir=/usr/lib/pkgconfig:/usr/share/pkgconfig
+      - --with-system-includedir=/usr/include
+      - --with-system-libdir=/usr/lib
+
+test:
+  - pkgconf --version | grep "{{version}}"
+  - run:
+      - export PKG_CONFIG_PATH="$PWD"
+      - cp $FIXTURE foo.pc
+      - test "$(pkgconf --modversion foo)" = 1.2.3
+      - pkgconf --cflags --libs foo | grep -- "-I/opt/foo/include -L/opt/foo/lib -lfoo"
+    fixture:
+      extname: pc
+      content: |
+        prefix=/opt/foo
+        Name: foo
+        Description: fixture
+        Version: 1.2.3
+        Cflags: -I${prefix}/include
+        Libs: -L${prefix}/lib -lfoo
