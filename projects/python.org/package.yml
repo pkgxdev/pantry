@@ -152,11 +152,21 @@ build:
       if: linux
 
     # and the stdlib's extension modules their libraries: brewkit points rpaths
-    # at our dependencies' prefixes, not at their lib/
+    # at our dependencies' prefixes, not at their lib/. brewkit also makes these
+    # relative and major-versioned, so leave them absolute here.
     - run:
-        - P='$ORIGIN/../../../../..'
-        - R="$P/openssl.org/v1/lib"
-        - for d in sqlite.org/v3 sourceware.org/libffi/v3 gnu.org/readline/v8 invisible-island.net/ncurses/v6 libexpat.github.io/v2 zlib.net/v1 sourceware.org/bzip2/v1 tukaani.org/xz/v5 bytereef.org/mpdecimal/v2 facebook.com/zstd/v1 tcl-lang.org/v8; do R="$R:$P/$d/lib"; done
+        - R={{deps.openssl.org.prefix}}/lib
+        - R=$R:{{deps.sqlite.org.prefix}}/lib
+        - R=$R:{{deps.sourceware.org/libffi.prefix}}/lib
+        - R=$R:{{deps.gnu.org/readline.prefix}}/lib
+        - R=$R:{{deps.invisible-island.net/ncurses.prefix}}/lib
+        - R=$R:{{deps.libexpat.github.io.prefix}}/lib
+        - R=$R:{{deps.zlib.net.prefix}}/lib
+        - R=$R:{{deps.sourceware.org/bzip2.prefix}}/lib
+        - R=$R:{{deps.tukaani.org/xz.prefix}}/lib
+        - R=$R:{{deps.bytereef.org/mpdecimal.prefix}}/lib
+        - R=$R:{{deps.facebook.com/zstd.prefix}}/lib
+        - R=$R:{{deps.tcl-lang.org.prefix}}/lib
         - find . -name '*.so' -exec patchelf --force-rpath --add-rpath "$R" {} +
       working-directory: ${{prefix}}/lib/python{{version.marketing}}/lib-dynload
       if: linux
