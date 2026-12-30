@@ -53,6 +53,8 @@ build:
   dependencies:
     gnu.org/patch: "*"
     curl.se: "*"
+    linux:
+      nixos.org/patchelf: 0.17.2 # 0.18.0 breaks libraries
   script:
     # MacPorts has a series of patches to keep python2 working
     - run: |
@@ -142,6 +144,22 @@ build:
           done
         - ln -sf python{{ version.marketing }}-config python-config
       working-directory: ${{prefix}}/bin
+
+    # python has to find its own libpython without LD_LIBRARY_PATH: a venv, or
+    # a bare link to it, run from a shell that never set one
+    - run: find . -maxdepth 1 -type f -name 'python*' ! -name '*-config' -exec patchelf --add-rpath '$ORIGIN/../lib' {} +
+      working-directory: ${{prefix}}/bin
+      if: linux
+
+    # and the stdlib's extension modules their libraries: brewkit points rpaths
+    # at our dependencies' prefixes, not at their lib/
+    - run:
+        - P='$ORIGIN/../../../../..'
+        - R="$P/openssl.org/v1/lib"
+        - for d in sqlite.org/v3 sourceware.org/libffi/v3 gnu.org/readline/v8 invisible-island.net/ncurses/v6 libexpat.github.io/v2 zlib.net/v1 sourceware.org/bzip2/v1 tukaani.org/xz/v5 bytereef.org/mpdecimal/v2 facebook.com/zstd/v1 tcl-lang.org/v8; do R="$R:$P/$d/lib"; done
+        - find . -name '*.so' -exec patchelf --force-rpath --add-rpath "$R" {} +
+      working-directory: ${{prefix}}/lib/python{{version.marketing}}/lib-dynload
+      if: linux
 
     # we provide the binaries in a separate package
     # but we don’t use --without-ensurepip because stuff expects python to
@@ -257,6 +275,13 @@ test:
     # check to see if we can create a venv
     # we can't ensurepip on 3.7 so, this won't work
     - run: python -m venv myvenv
+      if: ^3.8
+
+    # which has to work from a shell that never set LD_LIBRARY_PATH
+    - run: |
+        if test "{{hw.platform}}" = "linux"; then
+          env -i myvenv/bin/python -c "import ssl, sqlite3, ctypes, zlib, bz2, lzma, readline, curses, decimal, pyexpat"
+        fi
       if: ^3.8
 
     # Check if some other modules import. Then the linked libs are working.
