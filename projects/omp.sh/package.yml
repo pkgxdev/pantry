@@ -1,0 +1,39 @@
+distributable:
+  url: https://github.com/can1357/oh-my-pi/archive/refs/tags/{{version.tag}}.tar.gz
+  strip-components: 1
+
+display-name: omp
+
+versions:
+  github: can1357/oh-my-pi
+
+provides:
+  - bin/omp
+
+build:
+  dependencies:
+    bun.sh: ^1.4.4
+    rust-lang.org/rustup: "*" # rust-toolchain.toml pins a nightly
+    cmake.org: "*"
+  # patchelf breaks bun-compiled binaries; cf. bun.sh, supabase.com/cli
+  skip: fix-patchelf
+  env:
+    # thin LTO; their default `local` profile is for iterating
+    OMP_NATIVE_CARGO_PROFILE: ci
+  script:
+    - bun install --frozen-lockfile
+    # the pkgx rustup provides no rustc shim
+    - rustup toolchain install --no-self-update
+    - export PATH="$(echo "$HOME"/.rustup/toolchains/*/bin):$PATH"
+    - bun run build:native
+    - bun --cwd=packages/coding-agent run build
+    - mkdir -p {{prefix}}/bin
+    - install -m755 packages/coding-agent/dist/omp {{prefix}}/bin/omp
+
+test:
+  - omp --version | grep "{{version}}"
+  - omp completions bash | grep omp
+  # `grep` runs through the native addon
+  - run:
+      - echo needle > haystack
+      - "omp grep needle . | grep 'Total matches: 1'"
