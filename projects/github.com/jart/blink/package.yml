@@ -12,12 +12,15 @@ versions:
 build:
   dependencies:
     gnu.org/make: '*'
-  script: |
-    ./configure
-    mkdir -p "{{prefix}}/bin"
+  script:
+    # 1.1.0 asserts on intel macs with linear memory on, so default it off there
+    - run: sed -i 's/FLAG_nolinear = !CanHaveLinearMemory();/FLAG_nolinear = true;/' blink/blink.c
+      if: darwin/x86-64
+    - ./configure
+    - mkdir -p "{{prefix}}/bin"
     # on darwin, brewkit sends a bare make to apple's 3.81, which blink rejects
-    {{deps.gnu.org/make.prefix}}/bin/make -j {{hw.concurrency}}
-    cp o/blink/blink{,enlights} "{{prefix}}/bin"
+    - '{{deps.gnu.org/make.prefix}}/bin/make -j {{hw.concurrency}}'
+    - cp o/blink/blink{,enlights} "{{prefix}}/bin"
   test: |
     make check
     make check2
