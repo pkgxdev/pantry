@@ -1,5 +1,5 @@
 distributable:
-  url: https://github.com/uclouvain/openjpeg/archive/v2.5.0.tar.gz
+  url: https://github.com/uclouvain/openjpeg/archive/v{{version}}.tar.gz
   strip-components: 1
 
 versions:
@@ -26,8 +26,9 @@ test:
   script: |
     mv $FIXTURE test.c
     cc test.c -lopenjp2
-    ./a.out
+    test "$(./a.out)" = {{version}}
   fixture: |
+    #include <stdio.h>
     #include <openjpeg.h>
     int main () {
       opj_image_cmptparm_t cmptparm;
@@ -35,5 +36,6 @@ test:
       opj_image_t *image;
       image = opj_image_create(1, &cmptparm, color_space);
       opj_image_destroy(image);
+      puts(opj_version());
       return 0;
     }

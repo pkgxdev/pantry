@@ -1,5 +1,5 @@
 distributable:
-  url: https://github.com/DaveGamble/cJSON/archive/v1.7.15.tar.gz
+  url: https://github.com/DaveGamble/cJSON/archive/v{{version}}.tar.gz
   strip-components: 1
 
 versions:
@@ -24,8 +24,9 @@ test:
   script: |
     mv $FIXTURE $FIXTURE.c
     cc $FIXTURE.c -lcjson
-    ./a.out
+    test "$(./a.out)" = {{version}}
   fixture: |
+    #include <stdio.h>
     #include <cjson/cJSON.h>
     int main()
     {
@@ -39,5 +40,6 @@ test:
           return 1;
       }
       cJSON_Delete(json);
+      puts(cJSON_Version());
       return 0;
     }
