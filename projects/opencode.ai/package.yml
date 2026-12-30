@@ -1,46 +1,45 @@
 distributable:
-  url: https://registry.npmjs.org/opencode-ai/-/opencode-ai-{{version}}.tgz
+  url: https://github.com/anomalyco/opencode/archive/refs/tags/{{version.tag}}.tar.gz
   strip-components: 1
 
 display-name: opencode
 
 versions:
-  npm: opencode-ai
-
-platforms:
-  - linux/x86-64
-  - darwin
+  github: anomalyco/opencode
+  ignore:
+    - /^[01]\./ # 1.x was repackaged from npm and built differently
 
 provides:
   - bin/opencode
   - bin/opencode-init
 
 dependencies:
-  nodejs.org: "*"
+  nodejs.org: "*" # the 1.3–1.14 bottles launch with `#!/usr/bin/env node`
+  crates.io/ripgrep: "*"
   github.com/mikefarah/yq: "*"
   stedolan.github.io/jq: "*"
   gnu.org/sed: "*"
 
 build:
   dependencies:
-    nodejs.org: "*"
-    npmjs.com: "*"
-  script:
-    - npm i $ARGS .
-    - run: node postinstall.mjs
-      working-directory: "{{prefix}}/lib/node_modules/opencode-ai"
-      if: ">=1.17.16"
-    - install -Dm755 props/opencode-init {{prefix}}/bin/opencode-init
+    bun.sh: ^1.4.4
+  # patchelf breaks bun-compiled binaries; cf. bun.sh, supabase.com/cli
+  skip: fix-patchelf
   env:
-    ARGS:
-      - --global
-      - --prefix={{prefix}}
-      - --install-links
+    OPENCODE_VERSION: "{{version}}"
+    OPENCODE_CHANNEL: latest
+  script:
+    - bun install --frozen-lockfile
+    # the web UI is a rust/wasm app with its own toolchain; upstream's nix build skips it too
+    - bun packages/cli/script/build.ts --single --baseline --skip-ripgrep --skip-web-ui
+    - mkdir -p {{prefix}}/bin
+    - install -m755 packages/cli/dist/cli-*/bin/opencode {{prefix}}/bin/opencode
+    - install -m755 props/opencode-init {{prefix}}/bin/opencode-init
 
 test:
   - opencode --version
-  - opencode --version 2>&1 | grep "{{version}}"
-  - run: opencode --help >/dev/null 2>&1 || true
+  - opencode --version | grep "{{version}}"
+  - opencode --help 2>&1 | grep -i opencode
   - run: opencode-init --help | grep -q "opencode-init"
   - run:
       - export OPENAI_API_KEY="test-key"
