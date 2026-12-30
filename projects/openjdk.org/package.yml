@@ -10,22 +10,20 @@ distributable:
     strip-components: 1
 
 versions:
-  # each repo contains all the prior repo tags at the time of the fork,
-  # as well as tags like 21+10, which should be 21.0.0.10, but parses to
-  # 21.10.0.
-  # 25 lives in openjdk.org/v25
-  - github: openjdk/jdk21u/tags
-    transform: 'v => v.match(/jdk-21\.0\.[\d.]*\+[1-9]/) ? v.replace(/\+/, ".").replace(/^jdk-/, "") : undefined'
-  - github: openjdk/jdk17u/tags
-    transform: 'v => v.match(/jdk-17\.0\.[\d.]*\+[1-9]/) ? v.replace(/\+/, ".").replace(/^jdk-/, "") : undefined'
-  - github: openjdk/jdk11u/tags
-    transform: 'v => v.match(/jdk-11\.0\.[\d.]*\+[1-9]/) ? v.replace(/\+/, ".").replace(/^jdk-/, "") : undefined'
-  # build 0 (+0, -b00) tags the previous release at the start of a new cycle:
-  # same commit, old version number
+  # only released builds: openjdk tags every +N of an update in progress, but
+  # temurin only tags the ones it ships, under the same names (which is what
+  # the source urls above want). their releases api times out past page 1.
+  # patch releases like 21.0.13.1+2 are not matched: the darwin bundle path doesn't allow for them.
+  - github: adoptium/temurin21-binaries/tags
+    transform: 'v => v.match(/^jdk-21\.0\.\d+\+\d+$/) ? v.replace(/\+/, ".").replace(/^jdk-/, "") : undefined'
+  - github: adoptium/temurin17-binaries/tags
+    transform: 'v => v.match(/^jdk-17\.0\.\d+\+\d+$/) ? v.replace(/\+/, ".").replace(/^jdk-/, "") : undefined'
+  - github: adoptium/temurin11-binaries/tags
+    transform: 'v => v.match(/^jdk-11\.0\.\d+\+\d+$/) ? v.replace(/\+/, ".").replace(/^jdk-/, "") : undefined'
   # v8 uses tags like jdk8u452-b09, which should be 8.0.452.09
   # it also have no darwin/aarch64 support, which we'll need to accept.
-  - github: openjdk/jdk8u/tags
-    transform: 'v => v.match(/jdk8u\d+-b\d*[1-9]/) ? v.replace("jdk", "").replace("u", ".0.").replace("-b", ".") : undefined'
+  - github: adoptium/temurin8-binaries/tags
+    transform: 'v => v.match(/^jdk8u\d+-b\d+$/) ? v.replace("jdk", "").replace("u", ".0.").replace("-b", ".") : undefined'
 
 interprets:
   extensions: java
