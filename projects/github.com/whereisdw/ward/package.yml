@@ -1,0 +1,19 @@
+distributable:
+  url: https://github.com/whereisdw/ward/archive/refs/tags/{{ version.tag }}.tar.gz
+  strip-components: 1
+
+versions:
+  github: whereisdw/ward
+
+provides:
+  - bin/ward
+
+build:
+  dependencies:
+    rust-lang.org: '>=1.85'
+    rust-lang.org/cargo: '*'
+  script: cargo install --locked --path . --root {{prefix}}
+
+test:
+  - test "$(ward --version)" = "ward {{version}}"
+  - ward audit --help | grep -- --json
