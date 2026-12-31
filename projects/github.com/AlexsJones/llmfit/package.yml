@@ -1,0 +1,29 @@
+distributable:
+  url: https://github.com/AlexsJones/llmfit/archive/refs/tags/{{version.tag}}.tar.gz
+  strip-components: 1
+
+versions:
+  github: AlexsJones/llmfit
+
+provides:
+  - bin/llmfit
+
+build:
+  dependencies:
+    rust-lang.org: ">=1.88"
+    rust-lang.org/cargo: "*"
+    nodejs.org: ^24
+    npmjs.com: "*"
+  script:
+    # without llmfit-web/dist, build.rs silently embeds a placeholder dashboard
+    - run:
+        - npm ci
+        - npm run build
+        - test -f dist/index.html
+      working-directory: llmfit-web
+    - cargo install --locked --path llmfit-tui --root {{prefix}}
+
+test:
+  - llmfit --version | grep "{{version}}"
+  - llmfit search llama | tee out
+  - grep -E 'Found [0-9]+ model' out
