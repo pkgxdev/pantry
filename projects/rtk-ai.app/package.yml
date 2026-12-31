@@ -1,0 +1,26 @@
+distributable:
+  url: https://github.com/rtk-ai/rtk/archive/refs/tags/{{version.tag}}.tar.gz
+  strip-components: 1
+
+display-name: rtk
+
+versions:
+  github: rtk-ai/rtk
+  # dev-*-rc.N builds outnumber stable releases
+  match: /^v\d+\.\d+\.\d+$/
+  strip: /^v/
+
+provides:
+  - bin/rtk
+
+build:
+  dependencies:
+    rust-lang.org: ">=1.91"
+    rust-lang.org/cargo: "*"
+  script:
+    - cargo install --locked --path . --root {{prefix}}
+
+test:
+  - rtk --version | grep "{{version}}"
+  - touch needle.txt
+  - rtk ls . | grep needle.txt
